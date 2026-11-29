@@ -73,3 +73,29 @@ test("workflowRisks matches runner labels case-insensitively, as GitHub does", (
 test("workflowRisks passes an ordinary pull_request workflow", () => {
   assert.deepEqual(workflowRisks("on: [push, pull_request]\njobs:\n  t:\n    runs-on: ubuntu-latest\n"), []);
 });
+
+test("workflowRisks flags a reusable workflow from another repo, whose runners it can't read", () => {
+  const wf = `on: pull_request
+jobs:
+  build:
+    uses: some-org/shared/.github/workflows/build.yml@main
+    secrets: inherit
+  test:
+    uses: ./.github/workflows/test.yml
+`;
+  assert.deepEqual(workflowRisks(wf), [
+    "job build calls some-org/shared/.github/workflows/build.yml@main, a workflow in another repo whose runners aren't checked; check it by hand",
+  ]);
+});
+
+test("workflowRisks passes a reusable workflow from another repo that no pull request starts", () => {
+  // As the in-scope repos' stale.yml calls accordproject/.github's: fork code never runs there.
+  const wf = "on:\n  schedule:\n    - cron: '30 1 * * *'\n  workflow_dispatch:\njobs:\n  stale:\n    uses: accordproject/.github/.github/workflows/stale.yml@main\n";
+  assert.deepEqual(workflowRisks(wf), []);
+});
+
+test("workflowRisks checks a reusable workflow in the repo as a file of its own", () => {
+  // The caller's local call passes; the called file's own jobs are what gets checked.
+  assert.deepEqual(workflowRisks("on: pull_request\njobs:\n  t:\n    uses: ./.github/workflows/t.yml\n"), []);
+  assert.deepEqual(workflowRisks("on: workflow_call\njobs:\n  t:\n    runs-on: self-hosted\n"), ["job t runs on self-hosted, not a GitHub-hosted runner"]);
+});
