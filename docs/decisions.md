@@ -1066,11 +1066,12 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
   reverted.
 - An approval only saves time where GitHub counts it. Every repo in scope requires an
   approving review; apap also requires a code owner's and template-engine a review from
-  the maintainers team, which an App can't give. Before any repo goes `on`: test on the
-  sandbox repo whether GitHub counts the App's approval. If it does, each repo going `on`
-  leaves docs and test files without an owner in CODEOWNERS, and template-engine's
-  required-reviewer rule is limited to code paths, so only those PRs need just the one
-  approval. Code changes still need a person. Not chosen: a machine-user maintainer
+  the maintainers team, which an App can't give. Tested on the sandbox repo on 2 December
+  2026, under a ruleset requiring one approval: the App's approval took a PR from
+  REVIEW_REQUIRED to APPROVED, so GitHub counts it. Each repo going `on` that requires a
+  code owner's review leaves docs and test files without an owner in CODEOWNERS, and
+  template-engine's required-reviewer rule is limited to code paths, so only those PRs
+  need just the one approval. Code changes still need a person. Not chosen: a machine-user maintainer
   account (a TSC policy change, and a credential that can approve anything), or bypass
   (decision 81).
 - Verdicts are in a new `auto_approve_verdicts` table (migration 0017); the pause is a
