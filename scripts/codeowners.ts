@@ -25,14 +25,34 @@ export const END = "# END low-risk paths";
 export const LOCATIONS = [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"];
 
 /**
- * Files that keep the default owners even inside a low-risk path: guidance for reviewers
- * and agents, licences, CI, dependency manifests and lock files, build and release configuration,
+ * Instructions AI agents read: a malicious prompt in one reaches every agent that works on
+ * the repo later, so they are never low risk (the gateway's isGuidance in review.ts).
+ * CODEOWNERS matching is case-sensitive and has no character ranges, so each name is
+ * listed in upper, lower and title case; the gateway itself matches any case.
+ */
+const AGENT_FILES = ["AGENTS.md", "AGENT.md", "CLAUDE.md", "CLAUDE.local.md", "GEMINI.md", "CONVENTIONS.md", "SKILL.md", "llms.txt", "llms-full.txt", "copilot-instructions.md"];
+const AGENT_DIRS = [".claude/", ".agents/", ".cursor/", ".codex/", ".gemini/", ".windsurf/", ".clinerules", ".continue/", ".cursorrules", ".windsurfrules", ".aider.conf.yml"];
+
+/** "CLAUDE.local.md" → CLAUDE.local.md, claude.local.md, Claude.local.md. */
+export function spellings(file: string): string[] {
+  const dot = file.indexOf(".");
+  const [stem, ext] = dot < 0 ? [file, ""] : [file.slice(0, dot), file.slice(dot)];
+  const title = stem.charAt(0).toUpperCase() + stem.slice(1).toLowerCase();
+  return [...new Set([file, stem.toUpperCase() + ext, stem.toLowerCase() + ext, title + ext])];
+}
+
+/**
+ * Files that keep the default owners even inside a low-risk path: instructions for AI
+ * agents, guidance for reviewers, licences, CI, dependency manifests and lock files, build and release configuration,
  * and scripts. They mirror what the gateway rates high risk (review.ts and review.yaml).
  */
 export const KEEP_OWNED = [
   "/.github/",
   "CODEOWNERS",
-  "AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", "REVIEWING.md", "SECURITY.md", "GOVERNANCE.md", "MAINTAINERS.md", "LICENSE*", "NOTICE*",
+  ...AGENT_FILES.flatMap(spellings),
+  ...AGENT_DIRS,
+  ...["CONTRIBUTING.md", "REVIEWING.md"].flatMap(spellings),
+  "SECURITY.md", "GOVERNANCE.md", "MAINTAINERS.md", "LICENSE*", "NOTICE*",
   "package.json", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", ".npmrc", ".yarnrc*",
   "requirements*.txt", "pyproject.toml", "setup.py", "setup.cfg", "go.mod", "go.sum", "Cargo.toml", "Cargo.lock",
   "pom.xml", "build.gradle*", "settings.gradle*", "Gemfile*",
@@ -58,7 +78,7 @@ export function block(lowPaths: string[], owners: string): string {
     `${BEGIN} (Accord Project TSC low-risk changes policy; written by virtual-agent-org's scripts/codeowners.ts, don't edit by hand)`,
     "# Docs and tests have no code owner, so one approving review from anyone with write access is enough.",
     ...lowPaths,
-    "# These keep the default owners wherever they are: guidance, licence, CI, dependency, build and release files.",
+    "# These keep the default owners wherever they are: AI agent instructions, guidance, licence, CI, dependency, build and release files.",
     ...KEEP_OWNED.map((p) => `${p} ${owners}`),
     END,
   ].join("\n");

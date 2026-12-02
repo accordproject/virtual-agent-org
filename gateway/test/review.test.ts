@@ -540,6 +540,20 @@ describe("risk and CI in code", () => {
     expect(riskBand(DEFAULT_REVIEW, [], 3).risk).toBe("medium");
   });
 
+  it("rates AI agents' instructions high risk in any folder and any case, never low", async () => {
+    const { DEFAULT_REVIEW, riskBand } = await import("../src/review");
+    const low = { ...DEFAULT_REVIEW, risk: { ...DEFAULT_REVIEW.risk, low_paths: ["*.md", "*.txt", "docs/**", "**/test/**"] } };
+    for (const f of [
+      "CLAUDE.md", "Claude.md", "claude.md", "CLAUDE.local.md", "AGENTS.md", "agents.md", "docs/Agents.md", "AGENT.md", "GEMINI.md",
+      "CONVENTIONS.md", "skills/review/SKILL.md", "llms.txt", "docs/llms-full.txt", ".claude/commands/review.md", ".agents/rules.md",
+      ".cursor/rules/a.mdc", ".cursorrules", ".windsurfrules", ".clinerules", "test/.codex/prompt.md", ".github/copilot-instructions.md",
+      ".github/instructions/a.instructions.md", "CONTRIBUTING.md", "contributing.md", "CODEOWNERS", "docs/CODEOWNERS",
+    ]) {
+      expect(riskBand(low, [f], 3).risk, f).toBe("high");
+    }
+    expect(riskBand(low, ["docs/guide.md", "README.md", "notes.txt"], 3).risk).toBe("low");
+  });
+
   it("counts only the newest run of each workflow, and fails closed", async () => {
     const { ciState } = await import("../src/review");
     const run = (id: number, conclusion: string | null, status = "completed", workflow_id = 10) => ({ id, name: "CI", workflow_id, event: "pull_request", status, conclusion });

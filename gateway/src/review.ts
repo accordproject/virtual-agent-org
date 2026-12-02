@@ -107,14 +107,25 @@ export async function ciApprovalRisks(gh: Pick<GitHub, "workflowFiles">, ref: Re
   return files.flatMap((f) => [...workflowRisks(f.text), ...workflowWarnings(f.text)].map((r) => `${f.path}: ${r}`));
 }
 
-/** Files that tell reviewers, human or agent, what to do. A PR changing them is reviewed against the base branch's copy. */
-const GUIDANCE = /(^|\/)((AGENTS|CONTRIBUTING|REVIEWING|CLAUDE)\.md|CODEOWNERS)$/;
+/**
+ * Files that tell reviewers or AI agents what to do, in any folder and any case: a
+ * malicious prompt in one reaches every agent that later works on the repo. Always high
+ * risk, never low, whatever folder they sit in. A PR changing them is reviewed against
+ * the base branch's copy. scripts/codeowners.ts keeps the same files owned.
+ */
+const GUIDANCE = [
+  /(^|\/)(AGENTS?|CLAUDE|GEMINI|CONTRIBUTING|REVIEWING|CONVENTIONS)(\.local)?\.md$/i,
+  /(^|\/)(SKILL\.md|CODEOWNERS|llms(-full)?\.txt|copilot-instructions\.md)$/i,
+  /(^|\/)\.(cursorrules|windsurfrules|clinerules|aider\.conf\.yml)$/i,
+  /(^|\/)\.(claude|agents|cursor|codex|gemini|windsurf|clinerules|continue|github\/instructions|github\/prompts)\//i,
+];
+export const isGuidance = (path: string) => GUIDANCE.some((re) => re.test(path));
 
 export function riskBand(cfg: ReviewConfig, files: string[], lines: number): { risk: Risk; reasons: string[] } {
   const reasons: string[] = [];
   const high = [...new Set([...matching(files, cfg.risk.high_paths), ...ciSensitivePaths(files)])];
   if (high.length) reasons.push(`changes ${list(high)}`);
-  const guidance = files.filter((f) => GUIDANCE.test(f));
+  const guidance = files.filter(isGuidance);
   if (guidance.length) reasons.push(`changes review guidance (${list(guidance)})`);
   if (lines > cfg.risk.high_over_lines) reasons.push(`${lines} changed lines, over ${cfg.risk.high_over_lines}`);
   if (reasons.length) return { risk: "high", reasons };

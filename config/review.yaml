@@ -25,7 +25,9 @@ tone:
 
 # Risk band, computed by the gateway from the PR's files and size.
 #   high:   touches any high_paths or a file that changes what CI runs or installs,
-#           changes a guidance file (AGENTS.md, CONTRIBUTING.md, CODEOWNERS), or is
+#           changes a guidance file in any folder and any case (AI agents' instructions
+#           such as AGENTS.md, CLAUDE.md, SKILL.md or .claude/, and CONTRIBUTING.md and
+#           CODEOWNERS), or is
 #           larger than high_over_lines. The review check runs on the deep tier.
 #   low:    every file matches low_paths and the PR is at most low_max_lines.
 #           A low-risk PR may merge on Matt's card approval alone (decision 35).

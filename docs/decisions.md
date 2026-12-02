@@ -1077,6 +1077,13 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
   machine-user maintainer account (a TSC policy change, and a credential that can
   approve anything); bypass (decision 81); or keeping the block in the organisation's
   `.github` repo, since GitHub reads CODEOWNERS only from each repo itself.
+- AI agents' instructions are never low risk, wherever they are and in any case: a
+  malicious prompt in `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, a `SKILL.md`, `llms.txt`, or
+  a folder such as `.claude/` or `.cursor/` reaches every agent that later works on the
+  repo. The gateway rates them high risk (before this, only the exact names `AGENTS.md`
+  and `CLAUDE.md` were caught, so `claude.md` or `.claude/commands/` counted as low), and
+  the CODEOWNERS block keeps them with the default owners in their usual spellings.
+- The CODEOWNERS PRs wait until the TSC adopts the low-risk changes policy.
 - Verdicts are in a new `auto_approve_verdicts` table (migration 0017); the pause is a
   `gateway_state` key.
 - Not chosen: GreenLight itself (built for a far larger project); a learned risk score
