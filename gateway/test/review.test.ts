@@ -554,6 +554,15 @@ describe("risk and CI in code", () => {
     expect(riskBand(low, ["docs/guide.md", "README.md", "notes.txt"], 3).risk).toBe("low");
   });
 
+  it("rates licences, notices and governance files high risk in any folder and any case, never low", async () => {
+    const { DEFAULT_REVIEW, riskBand } = await import("../src/review");
+    const low = { ...DEFAULT_REVIEW, risk: { ...DEFAULT_REVIEW.risk, low_paths: ["*.md", "*.txt", "docs/**"] } };
+    for (const f of ["LICENSE", "LICENSE.md", "license.txt", "docs/Licence.md", "COPYING", "NOTICE", "NOTICE.txt", "packages/x/notice.md", "SECURITY.md", "GOVERNANCE.md", "MAINTAINERS.md"]) {
+      expect(riskBand(low, [f], 3), f).toMatchObject({ risk: "high", reasons: [`changes licence or governance files (${f})`] });
+    }
+    expect(riskBand(low, ["docs/licensing-faq.md", "docs/notices-and-news.md"], 3).risk).toBe("low");
+  });
+
   it("counts only the newest run of each workflow, and fails closed", async () => {
     const { ciState } = await import("../src/review");
     const run = (id: number, conclusion: string | null, status = "completed", workflow_id = 10) => ({ id, name: "CI", workflow_id, event: "pull_request", status, conclusion });
@@ -908,6 +917,51 @@ describe("approving maintainers' low-risk PRs (decision 85)", () => {
       expect(JSON.parse(audit[0].detail).outcome).toBe("daily cap of 1 reached");
     });
 
+    it("takes a daily slot atomically, so two checks finishing together can't both pass the cap, and gives it back on failure", async () => {
+      const { ctx } = setup({ mode: "on", daily_cap: 1 });
+      const add = (n: number) => ctx.db.addAutoApproveVerdict({ repo: "accordproject/apap", number: n, sha: "f00", author: "niallroche", mode: "on", eligible: true, reasons: [], confidence: 9 });
+      const [a, b] = [await add(1), await add(2)];
+      expect(await Promise.all([ctx.db.reserveApproval(a, 1), ctx.db.reserveApproval(b, 1)])).toEqual([true, false]);
+      await ctx.db.releaseApproval(a);
+      expect(await ctx.db.approvalsToday()).toBe(0);
+      expect(await ctx.db.reserveApproval(b, 1)).toBe(true);
+      await ctx.db.setVerdictApproved(b, "D-1", 1);
+      await ctx.db.releaseApproval(b); // a posted approval keeps its slot
+      expect(await ctx.db.approvalsToday()).toBe(1);
+    });
+
+    it("gives the slot back when GitHub refuses the approval", async () => {
+      const { ctx, fakes, gh } = setup({ mode: "on", daily_cap: 1 });
+      gh.approvePr = async () => {
+        throw new Error("GitHub POST /reviews: 502");
+      };
+      await check(ctx, fakes);
+      expect((await verdicts(ctx)).at(-1)).toMatchObject({ eligible: 1, approved: 0 });
+      expect(await ctx.db.approvalsToday()).toBe(0);
+    });
+
+    it("doesn't approve once the PR has moved past the reviewed commit", async () => {
+      const { ACTIONS } = await import("../src/actions");
+      const { ctx, gh } = setup({ mode: "on" });
+      gh.pr.head = "2".repeat(40);
+      const r = await ACTIONS["github.approve_pr"].execute(ctx, {} as any, { target: T, payload: { sha: HEAD, body: APPROVAL_BODY } });
+      expect(r).toEqual({ ok: false, result: "not approved: the PR's head is now 2222222, not the reviewed abcdef1" });
+      expect(gh.approvals).toHaveLength(0);
+    });
+
+    it("withdraws an approval at once when a push lands while it is posted", async () => {
+      const { ctx, fakes, gh } = setup({ mode: "on" });
+      gh.onApprove = () => {
+        gh.pr.head = "3".repeat(40);
+      };
+      await check(ctx, fakes);
+      expect(gh.approvals).toHaveLength(1);
+      expect(gh.dismissals).toEqual([{ id: 9001, message: expect.stringMatching(/^New commits since this automatic approval at abcdef1/) }]);
+      expect((await verdicts(ctx)).at(-1)).toMatchObject({ approved: 1, github_review_id: 9001, dismissed_at: expect.any(String) });
+      const audit = (await (ctx.db as any).db.prepare("SELECT detail FROM audit WHERE event_type = 'gateway.auto_approve_verdict'").all()).results as any[];
+      expect(JSON.parse(audit[0].detail).outcome).toMatch(/then withdrawn: the PR moved to 3333333 meanwhile/);
+    });
+
     it("can't be requested through request_action", async () => {
       const { ctx } = setup({ mode: "on" });
       const mira = { ...ctx.network.agents.mira, requestable: [...ctx.network.agents.mira.requestable, "github.approve_pr"] };
@@ -955,6 +1009,24 @@ describe("approving maintainers' low-risk PRs (decision 85)", () => {
       expect(a).toMatchObject({ verdicts: 2, by_mode: { shadow: 2 }, eligible: 1, approvals: 0, eligible_later_changes_requested: 1, eligible_later_reverted_or_fixed: 0, paused: null });
       expect(a.ineligible_by_gate).toEqual([{ gate: "author", count: 1 }, { gate: "kind", count: 1 }]);
       expect(a.eligible_went_wrong).toEqual([{ target: T, sha: "abcdef1", approved: false, changes_requested_by: ["alikhan"], outcomes: [] }]);
+      expect(a.earlier_eligible_went_wrong).toEqual([]);
+    });
+
+    it("reports a failure this period of a verdict from an earlier period", async () => {
+      const { ctx, fakes } = setup();
+      await check(ctx, fakes);
+      await (ctx.db as any).db.prepare("UPDATE auto_approve_verdicts SET created_at = datetime('now', '-10 days')").run();
+      await ctx.db.recordGitHubEvent({ delivery: "d1", target: T, event: "pull_request_review", action: "submitted", actor: "alikhan", association: null, sha: HEAD, detail: "changes_requested" });
+      await handleTool(ctx, "mira", "s", "record_review_outcome", { target: T, outcome: "reverted" });
+      const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
+      const a = JSON.parse(await handleTool(ctx, "vera", "s", "read_audit", { since })).auto_approve;
+      expect(a).toMatchObject({ verdicts: 0, eligible: 0, eligible_went_wrong: [] });
+      expect(a.earlier_eligible_went_wrong).toEqual([
+        { target: T, sha: "abcdef1", approved: false, verdict_at: expect.any(String), changes_requested_by: ["alikhan"], outcomes: ["reverted"] },
+      ]);
+      // A period that ended before the failures doesn't report them.
+      const [from, to] = [9, 1].map((d) => new Date(Date.now() - d * 86_400_000).toISOString());
+      expect(JSON.parse(await handleTool(ctx, "vera", "s", "read_audit", { since: from, until: to })).auto_approve.earlier_eligible_went_wrong).toEqual([]);
     });
   });
 

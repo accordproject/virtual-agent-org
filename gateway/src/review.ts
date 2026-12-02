@@ -121,12 +121,21 @@ const GUIDANCE = [
 ];
 export const isGuidance = (path: string) => GUIDANCE.some((re) => re.test(path));
 
+/**
+ * Licences, notices and governance files, in any folder and any case: never low risk,
+ * as the TSC's low-risk changes policy says, though they match *.md or *.txt.
+ */
+const POLICY_FILE = /(^|\/)(LICEN[CS]E|COPYING|NOTICE|SECURITY|GOVERNANCE|MAINTAINERS)([.-][^/]*)?$/i;
+export const isPolicyFile = (path: string) => POLICY_FILE.test(path);
+
 export function riskBand(cfg: ReviewConfig, files: string[], lines: number): { risk: Risk; reasons: string[] } {
   const reasons: string[] = [];
   const high = [...new Set([...matching(files, cfg.risk.high_paths), ...ciSensitivePaths(files)])];
   if (high.length) reasons.push(`changes ${list(high)}`);
   const guidance = files.filter(isGuidance);
   if (guidance.length) reasons.push(`changes review guidance (${list(guidance)})`);
+  const policy = files.filter(isPolicyFile);
+  if (policy.length) reasons.push(`changes licence or governance files (${list(policy)})`);
   if (lines > cfg.risk.high_over_lines) reasons.push(`${lines} changed lines, over ${cfg.risk.high_over_lines}`);
   if (reasons.length) return { risk: "high", reasons };
   if (!files.length) return { risk: "medium", reasons: ["changed files unknown"] };

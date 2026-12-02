@@ -1077,15 +1077,22 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
   removed dead code, added logging, and refactors that change no behaviour.
 - Modes per repo in `config/review.yaml`: `off`, `shadow` (records the verdict only) and
   `on` (approves within a daily cap of 3 across the network). Every repo starts on
-  shadow. Modes change only by a config PR.
+  shadow. Modes change only by a config PR. A slot under the cap is taken in one D1
+  statement before posting, so review checks finishing together can't exceed it, and
+  given back if the approval isn't posted.
+- An approval is posted only while the reviewed commit is the PR's head, since an
+  approval of an older commit still counts on repos that don't dismiss stale ones. A
+  push landing while it is posted is caught by reading the head again once the approval
+  is recorded, and the approval is withdrawn at once.
 - New commits on an approved PR withdraw the approval; the review wake then reviews the
-  new head, which may approve again. A revert or follow-up fix of an approved PR pauses
+  new head, which may approve again. Only a withdrawal that worked is recorded, so a
+  failed one is tried again on the next push and by the daily check. A revert or follow-up fix of an approved PR pauses
   approvals on every repo and tells the owner; `/autoapprove on` lifts the pause,
   `/autoapprove off` sets one and `/autoapprove status` reports, for the owner only, in
   Telegram and Discord. A revert after a shadow verdict is only recorded.
 - Vera's weekly scorecard reports the verdicts, the gates that failed most, real
   approvals, and every eligible PR later met by a changes-requested review, a revert or a
-  follow-up fix. Go/no-go for the first repo: at least 15 eligible verdicts over about
+  follow-up fix, including one whose verdict was in an earlier week. Go/no-go for the first repo: at least 15 eligible verdicts over about
   four weeks, none of which later went wrong. Widen a month later if nothing was
   reverted.
 - An approval only saves time where GitHub counts it. Every repo in scope requires an
@@ -1107,6 +1114,9 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
   repo. The gateway rates them high risk (before this, only the exact names `AGENTS.md`
   and `CLAUDE.md` were caught, so `claude.md` or `.claude/commands/` counted as low), and
   the CODEOWNERS block keeps them with the default owners in their usual spellings.
+- Licences, notices, `SECURITY`, `GOVERNANCE` and `MAINTAINERS` files are never low risk
+  either, in any folder and any case, as the policy says. The CODEOWNERS block keeps
+  everything the gateway rates high risk owned, and a test checks the two agree.
 - The CODEOWNERS PRs wait until the TSC adopts the low-risk changes policy.
 - Verdicts are in a new `auto_approve_verdicts` table (migration 0018); the pause is a
   `gateway_state` key.

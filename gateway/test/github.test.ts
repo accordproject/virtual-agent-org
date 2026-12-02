@@ -27,6 +27,7 @@ import {
 import worker from "../src/index";
 import { handleTool } from "../src/tools";
 import { verifyGitHub } from "../src/webhookVerify";
+import { APPROVAL_BODY } from "../src/review";
 import { HEAD, NETWORK, fakeGitHub, makeTestCtx, memoryD1 } from "./helpers";
 
 const SECRET = "gh-webhook-secret";
@@ -1036,10 +1037,33 @@ describe("withdrawing the gateway's approval (decision 85)", () => {
     expect((await (stale.ctx.db as any).db.prepare("SELECT COUNT(*) AS n FROM audit WHERE event_type = 'gateway.auto_approve_withdraw_error'").first()).n).toBe(0);
     expect(stale.gh.pr.labels).toEqual([]);
 
+    // A failure isn't recorded as withdrawn: the next push tries again.
+    expect((await (ctx.db as any).db.prepare("SELECT dismissed_at FROM auto_approve_verdicts").first()).dismissed_at).toBeNull();
+    gh.failDismiss = null;
+    await apply(ctx, "pull_request", prEvent("synchronize"));
+    expect(gh.dismissals).toEqual([{ id: 9001, message: expect.stringMatching(/^New commits/) }]);
+    expect((await (ctx.db as any).db.prepare("SELECT dismissed_at FROM auto_approve_verdicts").first()).dismissed_at).not.toBeNull();
+
     const fresh = setup(fakeGitHub());
     await approvedAt(fresh.ctx);
     await fresh.ctx.db.queueWake({ trigger: "review", target: PR, sha: HEAD, agent: "mira" }); // makes the PR tracked
     await dailyCheck(fresh.ctx, new Date("2026-12-02T09:00:00Z"));
     expect(fresh.gh.dismissals).toEqual([{ id: 9001, message: expect.stringMatching(/^New commits/) }]);
+  });
+
+  it("finds an approval whose review id wasn't recorded, and leaves one still being posted alone", async () => {
+    const gh = fakeGitHub();
+    const { ctx } = setup(gh);
+    gh.approvals.push({ commit_id: OLD, body: APPROVAL_BODY }); // GitHub review 9001
+    const id = await ctx.db.addAutoApproveVerdict({ repo: "accordproject/concerto", number: 12, sha: OLD, author: "samlee", mode: "on", eligible: true, reasons: [], confidence: 9 });
+    await ctx.db.setVerdictApproved(id, "D-7", null);
+    // Being posted: a slot reserved, no decision yet.
+    const inFlight = await ctx.db.addAutoApproveVerdict({ repo: "accordproject/concerto", number: 12, sha: "4".repeat(40), author: "samlee", mode: "on", eligible: true, reasons: [], confidence: 9 });
+    await ctx.db.reserveApproval(inFlight, 3);
+    await apply(ctx, "pull_request", prEvent("synchronize"));
+    expect(gh.dismissals).toEqual([{ id: 9001, message: expect.stringMatching(/^New commits/) }]);
+    expect((await row(ctx, id)).dismissed_at).not.toBeNull();
+    expect((await row(ctx, inFlight)).dismissed_at).toBeNull();
+    expect((await (ctx.db as any).db.prepare("SELECT COUNT(*) AS n FROM audit WHERE event_type = 'gateway.auto_approve_withdraw_error'").first()).n).toBe(0);
   });
 });

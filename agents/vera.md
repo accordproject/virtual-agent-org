@@ -132,7 +132,9 @@ week, then:
    shared. Then list each gateway error group in one line, most frequent first, and
    mark any that also appeared last week as recurring. Then one line on automatic
    approvals: verdicts, eligible, real approvals, and every eligible PR that later met a
-   changes-requested review, a revert or a follow-up fix.
+   changes-requested review, a revert or a follow-up fix, both this week's
+   (`eligible_went_wrong`) and earlier weeks' that went wrong this week
+   (`earlier_eligible_went_wrong`).
 
 ## Sage's KPI (weekly)
 

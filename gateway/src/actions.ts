@@ -639,6 +639,10 @@ const githubApprovePr: ActionSpec = {
     if (ctx.dryRun) return { ok: true, result: `DRY RUN: would ${d.kind} ${target}` };
     const ref = parseTarget(target) as Required<RepoRef>;
     const gh = await ctx.github();
+    // An approval of an older commit still counts on repos that don't dismiss stale
+    // approvals, so it is posted only while the reviewed commit is the PR's head.
+    const live = (await gh.pull(ref)).head.sha;
+    if (live !== payload.sha) return { ok: false, result: `not approved: the PR's head is now ${live.slice(0, 7)}, not the reviewed ${str(payload.sha).slice(0, 7)}` };
     const r = await gh.approvePr(ref, { commit_id: payload.sha as string, body: payload.body as string });
     const posted = `Approved: ${r.html_url}`;
     // The approval stands either way; a label GitHub refuses is reported, not fatal.

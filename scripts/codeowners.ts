@@ -30,12 +30,12 @@ export const LOCATIONS = [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"]
  * CODEOWNERS matching is case-sensitive and has no character ranges, so each name is
  * listed in upper, lower and title case; the gateway itself matches any case.
  */
-const AGENT_FILES = ["AGENTS.md", "AGENT.md", "CLAUDE.md", "CLAUDE.local.md", "GEMINI.md", "CONVENTIONS.md", "SKILL.md", "llms.txt", "llms-full.txt", "copilot-instructions.md"];
+const AGENT_FILES = ["AGENT*.md", "CLAUDE*.md", "GEMINI*.md", "CONVENTIONS*.md", "SKILL.md", "llms.txt", "llms-full.txt", "copilot-instructions.md"];
 const AGENT_DIRS = [".claude/", ".agents/", ".cursor/", ".codex/", ".gemini/", ".windsurf/", ".clinerules", ".continue/", ".cursorrules", ".windsurfrules", ".aider.conf.yml"];
 
-/** "CLAUDE.local.md" → CLAUDE.local.md, claude.local.md, Claude.local.md. */
+/** "CLAUDE*.md" → CLAUDE*.md, claude*.md, Claude*.md: the name before any dot or wildcard in each case. */
 export function spellings(file: string): string[] {
-  const dot = file.indexOf(".");
+  const dot = file.search(/[.*]/);
   const [stem, ext] = dot < 0 ? [file, ""] : [file.slice(0, dot), file.slice(dot)];
   const title = stem.charAt(0).toUpperCase() + stem.slice(1).toLowerCase();
   return [...new Set([file, stem.toUpperCase() + ext, stem.toLowerCase() + ext, title + ext])];
@@ -51,14 +51,20 @@ export const KEEP_OWNED = [
   "CODEOWNERS",
   ...AGENT_FILES.flatMap(spellings),
   ...AGENT_DIRS,
-  ...["CONTRIBUTING.md", "REVIEWING.md"].flatMap(spellings),
-  "SECURITY.md", "GOVERNANCE.md", "MAINTAINERS.md", "LICENSE*", "NOTICE*",
-  "package.json", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", ".npmrc", ".yarnrc*",
-  "requirements*.txt", "pyproject.toml", "setup.py", "setup.cfg", "go.mod", "go.sum", "Cargo.toml", "Cargo.lock",
-  "pom.xml", "build.gradle*", "settings.gradle*", "Gemfile*",
-  "tsconfig*.json", "*.config.js", "*.config.cjs", "*.config.mjs", "*.config.ts",
-  "Dockerfile*", "Makefile", "*.sh", "/.husky/", ".nvmrc", ".node-version", ".tool-versions", "conftest.py",
-  "/.changeset/", "lerna.json", ".release-it.*", ".releaserc*", "release.config.*", ".npmignore",
+  ...["CONTRIBUTING*.md", "REVIEWING*.md"].flatMap(spellings),
+  // Licences, notices and governance files (isPolicyFile in review.ts).
+  ...["LICENSE*", "LICENCE*", "COPYING*", "NOTICE*", "SECURITY*", "GOVERNANCE*", "MAINTAINERS*"].flatMap(spellings),
+  // What CI runs or installs (CI_SENSITIVE in review.ts).
+  "package.json", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", ".npmrc", ".yarnrc*", "lerna.json", "nx.json",
+  "Cargo.toml", "Cargo.lock", "build.rs", "go.mod", "go.sum", "requirements*.txt", "pyproject.toml", "setup.py", "setup.cfg", "Gemfile*",
+  "*.csproj", "*.fsproj", "*.sln", "*.props", "*.targets", "nuget.config", "NuGet.config", "NuGet.Config", "global.json",
+  "Dockerfile*", "docker-compose*", "Makefile", "Taskfile*", "Justfile", "justfile",
+  "*.sh", "*.bash", "*.ps1", "*.bat", "*.cmd", ".husky/",
+  "pom.xml", "build.gradle*", "settings.gradle*", "gradlew", "gradlew.bat", "gradle-wrapper.*", "conftest.py", "tox.ini", "noxfile.py",
+  "tsconfig*.json", "*.config.js", "*.config.cjs", "*.config.mjs", "*.config.ts", "*.config.cts", "*.config.mts",
+  ".gitmodules", ".nvmrc", ".node-version", ".tool-versions", ".devcontainer/",
+  // risk.high_paths in review.yaml: release configuration, and auth and crypto code.
+  "/.changeset/", ".release-it.*", ".releaserc*", "release.config.*", ".npmignore", "auth/", "crypto/",
 ];
 
 /** Patterns CODEOWNERS can't express: negation, character ranges and escaped #. */

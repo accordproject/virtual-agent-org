@@ -190,6 +190,14 @@ export class GitHub {
     return this.call<{ id: number; html_url: string }>("POST", `/repos/${r.owner}/${r.repo}/pulls/${r.number}/reviews`, { commit_id: p.commit_id, body: p.body, event: "APPROVE" });
   }
 
+  /** A PR's reviews, oldest first: to find an approval whose id wasn't recorded. */
+  reviews(r: Required<RepoRef>) {
+    return this.call<{ id: number; state: string; commit_id: string; body: string; user: { login: string; type: string } | null }[]>(
+      "GET",
+      `/repos/${r.owner}/${r.repo}/pulls/${r.number}/reviews?per_page=100`,
+    );
+  }
+
   /** Withdraws an approving review the gateway posted, when the PR gets new commits. */
   dismissReview(r: Required<RepoRef>, reviewId: number, message: string) {
     return this.call("PUT", `/repos/${r.owner}/${r.repo}/pulls/${r.number}/reviews/${reviewId}/dismissals`, { message, event: "DISMISS" });

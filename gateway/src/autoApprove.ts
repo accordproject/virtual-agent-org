@@ -70,8 +70,7 @@ export async function afterReview(
     });
     let outcome = mode === "shadow" ? "shadow: recorded only" : eligible ? "" : "not eligible";
     if (mode === "on" && eligible) {
-      const today = await ctx.db.approvalsToday();
-      if (today >= cfg.daily_cap) outcome = `daily cap of ${cfg.daily_cap} reached`;
+      if (!(await ctx.db.reserveApproval(id, cfg.daily_cap))) outcome = `daily cap of ${cfg.daily_cap} reached`;
       else outcome = await approve(ctx, id, f, a.sessionId);
     }
     await ctx.db.audit({
@@ -85,23 +84,43 @@ export async function afterReview(
   }
 }
 
-/** Posts the approval as a github.approve_pr decision, run at once like the other auto kinds. */
+/**
+ * Posts the approval as a github.approve_pr decision, run at once like the other auto
+ * kinds, in the slot afterReview reserved; a failure gives the slot back. The action
+ * refuses if the PR has moved on. A push landing while the approval is posted finds no
+ * approval recorded to withdraw, so the head is read again once it is recorded.
+ */
 async function approve(ctx: Ctx, verdictId: number, f: PrFacts, sessionId: string): Promise<string> {
-  const d = await ctx.db.createDecision({
-    agent: "mira",
-    kind: "github.approve_pr",
-    target: f.target,
-    summary: `Approve ${f.target}: a maintainer's low-risk change`,
-    rationale: `Every auto-approval gate passed at ${f.sha.slice(0, 7)} (decision 85).`,
-    risk: "low",
-    payload: { sha: f.sha, body: APPROVAL_BODY },
-    session_id: sessionId,
-  });
-  const r = await runAuto(ctx, d, "approved automatically after the gateway's checks (decision 85)");
-  if (!r.ok) return `approval failed: ${r.result}`;
-  const reviewId = Number(r.result.match(/pullrequestreview-(\d+)/)?.[1]) || null;
-  await ctx.db.setVerdictApproved(verdictId, d.id, reviewId);
-  return `approved (${d.id})`;
+  let posted: { decisionId: string; result: string };
+  try {
+    const d = await ctx.db.createDecision({
+      agent: "mira",
+      kind: "github.approve_pr",
+      target: f.target,
+      summary: `Approve ${f.target}: a maintainer's low-risk change`,
+      rationale: `Every auto-approval gate passed at ${f.sha.slice(0, 7)} (decision 85).`,
+      risk: "low",
+      payload: { sha: f.sha, body: APPROVAL_BODY },
+      session_id: sessionId,
+    });
+    const r = await runAuto(ctx, d, "approved automatically after the gateway's checks (decision 85)");
+    if (!r.ok) {
+      await ctx.db.releaseApproval(verdictId);
+      return `approval failed: ${r.result}`;
+    }
+    posted = { decisionId: d.id, result: r.result };
+  } catch (e) {
+    await ctx.db.releaseApproval(verdictId);
+    throw e;
+  }
+  const reviewId = Number(posted.result.match(/pullrequestreview-(\d+)/)?.[1]) || null;
+  await ctx.db.setVerdictApproved(verdictId, posted.decisionId, reviewId);
+  const head = (await (await ctx.github()).pull(parseTarget(f.target) as Required<RepoRef>)).head.sha;
+  if (head !== f.sha) {
+    await withdrawStaleApprovals(ctx, f.target, head);
+    return `approved (${posted.decisionId}), then withdrawn: the PR moved to ${head.slice(0, 7)} meanwhile`;
+  }
+  return `approved (${posted.decisionId})`;
 }
 
 /**
@@ -111,25 +130,26 @@ async function approve(ctx: Ctx, verdictId: number, f: PrFacts, sessionId: strin
  */
 export async function withdrawStaleApprovals(ctx: Ctx, target: string, head: string): Promise<void> {
   const ref = parseTarget(target) as Required<RepoRef>;
-  const stale = await ctx.db.approvalsToWithdraw(repoOf(target), ref.number, head);
+  // An approval still being posted has no decision yet: approve() checks the head itself once it's recorded.
+  const stale = (await ctx.db.approvalsToWithdraw(repoOf(target), ref.number, head)).filter((s) => s.decision_id);
   if (!stale.length) return;
   const gh = await ctx.github();
   for (const s of stale) {
     let ok = false;
     let error: string | undefined;
     try {
-      if (s.github_review_id) {
-        await gh.dismissReview(ref, s.github_review_id, `New commits since this automatic approval at ${s.sha.slice(0, 7)}, so it no longer applies.`);
-        ok = true;
-      } else error = "the approval's GitHub review id wasn't recorded";
+      // An id that wasn't recorded is looked up: the gateway's approving review at that commit.
+      const id = s.github_review_id ?? (await gh.reviews(ref)).find((r) => r.state === "APPROVED" && r.commit_id === s.sha && r.body === APPROVAL_BODY)?.id;
+      if (id) await gh.dismissReview(ref, id, `New commits since this automatic approval at ${s.sha.slice(0, 7)}, so it no longer applies.`);
+      ok = true; // no standing approval found: nothing left to withdraw
     } catch (e) {
       // A repo that dismisses stale approvals on push already did it: GitHub refuses a second dismissal.
       if (String(e).includes(": 422")) ok = true;
       else error = e instanceof Error ? e.message : String(e);
     }
-    // Recorded as withdrawn either way, so it isn't tried on every push; a failure is audited for the owner.
-    await ctx.db.markApprovalDismissed(s.id);
+    // Only a withdrawal that worked is recorded: a failure is tried again on the next push and by the daily check.
     if (ok) {
+      await ctx.db.markApprovalDismissed(s.id);
       await gh.removeLabel(ref, AUTO_APPROVED_LABEL).catch(() => undefined);
       await recordGithubWrite(ctx, { agent: null, tool: "github.approve_pr", internal: "approval withdrawn after new commits", repo: `${ref.owner}/${ref.repo}`, number: ref.number, fields: ["dismissal"], ok });
     }
@@ -223,13 +243,19 @@ export async function autoApproveSummary(ctx: Ctx, since: string, until: string)
     }
   }
   const eligible = rows.filter((r) => r.eligible);
-  const reviewers = (r: (typeof rows)[number]) =>
+  /** Who requested changes, apart from the author and bots. */
+  const reviewers = (r: { changes_requested_by: string | null; author: string | null }) =>
     (r.changes_requested_by ?? "").split(",").filter((x) => x && x.toLowerCase() !== (r.author ?? "").toLowerCase() && !isBotLogin(x));
   const later = eligible.map((r) => ({
     target: `${r.repo}#${r.number}`, sha: r.sha.slice(0, 7), approved: !!r.approved,
     changes_requested_by: reviewers(r), outcomes: (r.later_outcomes ?? "").split(",").filter(Boolean),
   }));
   const wentWrong = later.filter((x) => x.changes_requested_by.length || x.outcomes.length);
+  // Older eligible verdicts whose PR went wrong this period: last period's report ran before it happened.
+  const earlier = (await ctx.db.laterFailures(since, until)).map((r) => ({
+    target: `${r.repo}#${r.number}`, sha: r.sha.slice(0, 7), approved: !!r.approved, verdict_at: r.created_at,
+    changes_requested_by: reviewers(r), outcomes: (r.later_outcomes ?? "").split(",").filter(Boolean),
+  })).filter((x) => x.changes_requested_by.length || x.outcomes.length);
   return {
     verdicts: rows.length,
     by_mode: rows.reduce<Record<string, number>>((m, r) => ((m[r.mode] = (m[r.mode] ?? 0) + 1), m), {}),
@@ -240,6 +266,7 @@ export async function autoApproveSummary(ctx: Ctx, since: string, until: string)
     eligible_later_changes_requested: later.filter((x) => x.changes_requested_by.length).length,
     eligible_later_reverted_or_fixed: later.filter((x) => x.outcomes.length).length,
     eligible_went_wrong: wentWrong,
+    earlier_eligible_went_wrong: earlier,
     paused: await pausedReason(ctx),
   };
 }
