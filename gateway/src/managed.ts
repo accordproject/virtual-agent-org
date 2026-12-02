@@ -26,6 +26,8 @@ export interface Session {
   status: "idle" | "running" | "rescheduling" | "terminated";
   /** After any per-session override (a scheduled deployment's task, say), so `model` is what the session runs on. */
   agent?: { id: string; version?: number; model?: string | { id: string } } | string;
+  /** The vaults the session was started with. VERIFY against the live API (decision 84). */
+  vault_ids?: string[];
   // No stop_reason here: an idle session's stop reason is only on its latest
   // `session.status_idle` event (see `stopReason` in sessions.ts).
   // Checked against the live API: a session reports cache writes as
