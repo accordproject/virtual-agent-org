@@ -1026,7 +1026,7 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
   to replace and how, once a day per agent and server, instead of once per error.
 - These are held in a new `gateway_state` table (migration 0016).
 
-**84. Tool calls cut off part-way are answered, and stuck sessions go stale** · DEFAULT
+**84. Tool calls cut off part-way are answered, and stuck sessions go stale** · RESOLVED
 
 - On 2 December 2026, 43 sessions had been waiting for up to a month on a custom tool
   call the gateway never answered. A pass over a session handles its events one by one
@@ -1041,7 +1041,8 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
   done, or one whose claim was pruned after a pass went past it, the gateway answers it
   once: with the stored result if it has one, otherwise by telling the agent it was cut
   off and to check before calling again. Not chosen: running the tool again, which could
-  queue a second decision or post a second comment.
+  queue a second decision or post a second comment; the owner chose this over a
+  possible duplicate.
 - Only sessions under a week old are answered; older ones are out of date. A session's
   `updated_at` now moves only when its status, cost or output changes, so housekeeping
   marks a waiting session stale after a week, and blocks its task. Migration 0017 marks
