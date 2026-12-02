@@ -1026,6 +1026,30 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
   to replace and how, once a day per agent and server, instead of once per error.
 - These are held in a new `gateway_state` table (migration 0016).
 
+**84. Tool calls cut off part-way are answered, and stuck sessions go stale** · RESOLVED
+
+- On 2 December 2026, 43 sessions had been waiting for up to a month on a custom tool
+  call the gateway never answered. A pass over a session handles its events one by one
+  in a webhook's background work, which the Workers runtime cuts off at 30 seconds. A
+  session that made many calls at once (Mira's catch-up triage made 13) was cut off in
+  the middle of a handler. Its claim was never released, later passes counted it as
+  settled, and the session waited for good. The sweep re-read each of these every five
+  minutes and refreshed its `updated_at`, so housekeeping never marked it stale.
+- A pass now handles a session's events for at most 20 seconds and leaves the rest,
+  unclaimed, for the next pass or the sweep.
+- When a session waits on a custom tool call claimed over five minutes ago and never
+  done, or one whose claim was pruned after a pass went past it, the gateway answers it
+  once: with the stored result if it has one, otherwise by telling the agent it was cut
+  off and to check before calling again. Not chosen: running the tool again, which could
+  queue a second decision or post a second comment; the owner chose this over a
+  possible duplicate.
+- Only sessions under a week old are answered; older ones are out of date. A session's
+  `updated_at` now moves only when its status, cost or output changes, so housekeeping
+  marks a waiting session stale after a week, and blocks its task. Migration 0017 marks
+  the waiting sessions already over a week old stale.
+- A credential error from a session started before its agent's vault was replaced no
+  longer alerts the owner (it compares the session's `vault_ids` with the agent's).
+
 **85. Approving maintainers' low-risk PRs** · RESOLVED (amends 36): shadow first
 
 - Every merge waits for the owner's card, and most of the wait is on small docs and test
@@ -1084,7 +1108,7 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
   and `CLAUDE.md` were caught, so `claude.md` or `.claude/commands/` counted as low), and
   the CODEOWNERS block keeps them with the default owners in their usual spellings.
 - The CODEOWNERS PRs wait until the TSC adopts the low-risk changes policy.
-- Verdicts are in a new `auto_approve_verdicts` table (migration 0017); the pause is a
+- Verdicts are in a new `auto_approve_verdicts` table (migration 0018); the pause is a
   `gateway_state` key.
 - Not chosen: GreenLight itself (built for a far larger project); a learned risk score
   or per-author trust score; merging automatically; approving PRs from contributors who

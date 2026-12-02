@@ -210,6 +210,7 @@ export interface SessionRow {
   output_tokens: number;
   cache_read_tokens: number;
   cache_write_tokens: number;
+  created_at?: string;
 }
 
 /** Audit rows that record a failure of the gateway itself, for Vera's weekly scorecard. */
@@ -291,9 +292,11 @@ export class Db {
     await this.db
       .prepare(
         "UPDATE sessions SET status = ?, cost_cents = MAX(cost_cents, ?), input_tokens = MAX(input_tokens, ?), output_tokens = MAX(output_tokens, ?), " +
-          "cache_read_tokens = MAX(cache_read_tokens, ?), cache_write_tokens = MAX(cache_write_tokens, ?), updated_at = datetime('now') WHERE id = ?",
+          "cache_read_tokens = MAX(cache_read_tokens, ?), cache_write_tokens = MAX(cache_write_tokens, ?), " +
+          // Only a change counts as activity, so a session nobody touches goes stale even though the sweep reads it (decision 84).
+          "updated_at = CASE WHEN status IS NOT ? OR cost_cents < ? OR output_tokens < ? THEN datetime('now') ELSE updated_at END WHERE id = ?",
       )
-      .bind(status, costCents, t.input_tokens, t.output_tokens, t.cache_read_tokens, t.cache_write_tokens, id)
+      .bind(status, costCents, t.input_tokens, t.output_tokens, t.cache_read_tokens, t.cache_write_tokens, status, costCents, t.output_tokens, id)
       .run();
   }
 
@@ -1561,6 +1564,15 @@ export class Db {
 
   async markEventDone(eventId: string) {
     await this.db.prepare("UPDATE processed_events SET done = 1 WHERE event_id = ?").bind(eventId).run();
+  }
+
+  /** An event's claim: whether it was handled, and whether it is old enough that whoever claimed it has finished. Null if unclaimed. */
+  async claimState(eventId: string, minutes = 5): Promise<{ done: boolean; settled: boolean } | null> {
+    const row = await this.db
+      .prepare("SELECT done, ts < datetime('now', ?) AS settled FROM processed_events WHERE event_id = ?")
+      .bind(`-${minutes} minutes`, eventId)
+      .first<{ done: number; settled: number }>();
+    return row ? { done: !!row.done, settled: !!row.settled } : null;
   }
 
   /** True when a claimed event is handled, or was claimed long enough ago that whoever claimed it has finished or released it. */

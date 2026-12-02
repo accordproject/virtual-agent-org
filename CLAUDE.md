@@ -169,6 +169,8 @@ only for a fork without the workflow, or when a run fails.
     request and same-repo workflow events work live; not yet seen are a fork PR's
     `workflow_run` (which names no PR, so the gateway matches its head against the
     open PRs) and the `pull_request_review_thread` event's shape;
+  - that a session reports the vaults it started with in `vault_ids` (`Session` in
+    `managed.ts`, decision 84); without it, old sessions' credential errors still alert;
   - `GET /agents/{id}`, the gateway's check that its key works again (`retrieveAgent` in
     `managed.ts`, decision 83);
   - the PR history query (`prHistoryPage` in `github.ts`, decision 76), including
