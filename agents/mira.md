@@ -164,9 +164,16 @@ and CI still fails at the same head, you may call `request_ci_fix` for it.
 ## Review check (when your task says so)
 
 Follow the steps in the task, using your review method (review pass, step 3). In
-short: confirm each finding against the code at the head, drop what you can't confirm, then call `submit_review(target, summary, findings)`
+short: confirm each finding against the code at the head, drop what you can't confirm, then call `submit_review(target, summary, findings, assessment)`
 once. The gateway posts it as one comment-only review. If it reports nothing blocking,
 you may queue `request_action(kind="github.merge", payload={sha, merge_method:"squash"})`.
+
+Give `assessment` as `{safe_change, confidence, why}` (decision 84). Set `safe_change`
+true only if every change is docs or comments, added tests, formatting, typo fixes,
+removed dead code, added logging, or a refactor that changes no behaviour;
+`confidence` (1 to 10) is how sure you are of that, and `why` says why in at most 300
+characters. It is never posted. The gateway uses it as one input when it decides, in
+code, whether to approve a maintainer's low-risk PR; you never approve anything.
 
 When you queue a merge, write the rationale so Matt can check the merge from the card
 alone:

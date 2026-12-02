@@ -1304,6 +1304,71 @@ export class Db {
     return { days, findings, reviews };
   }
 
+  // ---- approving maintainers' low-risk PRs (decision 84) --------------------
+
+  async addAutoApproveVerdict(v: { repo: string; number: number; sha: string; author: string | null; mode: string; eligible: boolean; reasons: string[]; confidence: number | null }): Promise<number> {
+    const r = await this.db
+      .prepare("INSERT INTO auto_approve_verdicts (repo, number, sha, author, mode, eligible, reasons, confidence) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id")
+      .bind(v.repo.toLowerCase(), v.number, v.sha, v.author, v.mode, v.eligible ? 1 : 0, JSON.stringify(v.reasons), v.confidence)
+      .first<{ id: number }>();
+    return r!.id;
+  }
+
+  async setVerdictApproved(id: number, decisionId: string, githubReviewId: number | null) {
+    await this.db.prepare("UPDATE auto_approve_verdicts SET approved = 1, decision_id = ?, github_review_id = ? WHERE id = ?").bind(decisionId, githubReviewId, id).run();
+  }
+
+  /** Approvals the gateway posted today (UTC), across the network, for the daily cap. */
+  async approvalsToday(): Promise<number> {
+    const r = await this.db.prepare("SELECT COUNT(*) AS n FROM auto_approve_verdicts WHERE approved = 1 AND created_at >= date('now')").first<{ n: number }>();
+    return r?.n ?? 0;
+  }
+
+  /** The gateway's approvals on a PR still standing at an older head than `head`. */
+  async approvalsToWithdraw(repo: string, number: number, head: string): Promise<{ id: number; sha: string; github_review_id: number | null }[]> {
+    const { results } = await this.db
+      .prepare("SELECT id, sha, github_review_id FROM auto_approve_verdicts WHERE repo = ? AND number = ? AND approved = 1 AND dismissed_at IS NULL AND sha != ?")
+      .bind(repo.toLowerCase(), number, head)
+      .all<{ id: number; sha: string; github_review_id: number | null }>();
+    return results;
+  }
+
+  async markApprovalDismissed(id: number) {
+    await this.db.prepare("UPDATE auto_approve_verdicts SET dismissed_at = datetime('now') WHERE id = ?").bind(id).run();
+  }
+
+  /** Whether the gateway ever approved this PR. */
+  async wasAutoApproved(repo: string, number: number): Promise<boolean> {
+    return !!(await this.db.prepare("SELECT 1 AS x FROM auto_approve_verdicts WHERE repo = ? AND number = ? AND approved = 1 LIMIT 1").bind(repo.toLowerCase(), number).first());
+  }
+
+  /** Whether any review of the PR was recorded as reverted or needing a follow-up fix. */
+  async revertedOrFixed(target: string): Promise<boolean> {
+    return !!(await this.db.prepare("SELECT 1 AS x FROM reviews WHERE target = ? AND outcome IN ('reverted', 'follow_up') LIMIT 1").bind(target.toLowerCase()).first());
+  }
+
+  /**
+   * Verdicts written in a period, oldest first, each with what happened to the PR after
+   * it: who requested changes on GitHub, and any reverted or follow_up outcome.
+   */
+  async autoApproveVerdicts(since: string, until: string) {
+    const { results } = await this.db
+      .prepare(
+        "SELECT v.id, v.repo, v.number, v.sha, v.author, v.mode, v.eligible, v.reasons, v.confidence, v.approved, v.dismissed_at, v.created_at, " +
+          "(SELECT group_concat(DISTINCT e.actor) FROM github_events e WHERE e.target = v.repo || '#' || v.number AND e.event = 'pull_request_review' " +
+          "AND e.action = 'submitted' AND e.detail = 'changes_requested' AND e.received_at >= v.created_at) AS changes_requested_by, " +
+          "(SELECT group_concat(DISTINCT r.outcome) FROM reviews r WHERE r.target = v.repo || '#' || v.number AND r.outcome IN ('reverted', 'follow_up') " +
+          "AND r.outcome_at >= v.created_at) AS later_outcomes " +
+          "FROM auto_approve_verdicts v WHERE v.created_at >= ? AND v.created_at < ? ORDER BY v.id",
+      )
+      .bind(since, until)
+      .all<{
+        id: number; repo: string; number: number; sha: string; author: string | null; mode: string; eligible: number; reasons: string; confidence: number | null;
+        approved: number; dismissed_at: string | null; created_at: string; changes_requested_by: string | null; later_outcomes: string | null;
+      }>();
+    return results;
+  }
+
   // ---- statuses, scorecards, evaluations ----------------------------------
 
   async addStatus(s: { agent: string; session_id: string; done: string[]; doing: string[]; blocked: string[]; notes?: string }) {

@@ -614,6 +614,44 @@ const githubReview: ActionSpec = {
   },
 };
 
+/** The label on a PR the gateway approved (decision 84). It replaces the review's ai/decision label. */
+export const AUTO_APPROVED_LABEL = "ai/decision:auto-approved";
+
+const githubApprovePr: ActionSpec = {
+  executor: "github",
+  validate(ctx, target, payload) {
+    // Built by the gateway after a review check (decision 84), never by an agent; checked all the same.
+    const f = new Fields(payload);
+    const ref = repoTarget(ctx, target, f.problems, "required");
+    const sha = f.sha("sha");
+    const body = f.text("body", { required: true, max: 1000 });
+    f.done();
+    return { target: refString(ref!), payload: { sha, body } };
+  },
+  describe(target, p) {
+    return withRest(
+      { lines: [`Approve: posts an approving review on ${target} at ${str(p.sha).slice(0, 7) || "(no sha)"}; never merges`], blocks: typeof p.body === "string" ? [{ title: "Review", text: p.body }] : [] },
+      p,
+      ["sha", "body"],
+    );
+  },
+  async execute(ctx, d, { target, payload }) {
+    if (ctx.dryRun) return { ok: true, result: `DRY RUN: would ${d.kind} ${target}` };
+    const ref = parseTarget(target) as Required<RepoRef>;
+    const gh = await ctx.github();
+    const r = await gh.approvePr(ref, { commit_id: payload.sha as string, body: payload.body as string });
+    const posted = `Approved: ${r.html_url}`;
+    // The approval stands either way; a label GitHub refuses is reported, not fatal.
+    try {
+      for (const old of (await gh.labels(ref)).filter((l) => l.startsWith("ai/decision:") && l !== AUTO_APPROVED_LABEL)) await gh.removeLabel(ref, old);
+      await gh.addLabels(ref, [AUTO_APPROVED_LABEL]);
+      return { ok: true, result: `${posted} and labelled it ${AUTO_APPROVED_LABEL}` };
+    } catch (e) {
+      return { ok: true, result: `${posted} but couldn't label it (${e instanceof Error ? e.message : String(e)})` };
+    }
+  },
+};
+
 const githubDocsPr: ActionSpec = {
   executor: "github",
   validate(ctx, target, payload) {
@@ -969,6 +1007,7 @@ export const ACTIONS: Record<string, ActionSpec> = {
   "github.rerun_ci": githubRerunCi,
   "github.fix_pr": githubFixPr,
   "github.review": githubReview,
+  "github.approve_pr": githubApprovePr,
   "github.docs_pr": githubDocsPr,
   "vimeo.publish": vimeoPublish,
   "wordpress.publish": manual,

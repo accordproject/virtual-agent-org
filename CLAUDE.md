@@ -32,8 +32,10 @@ feature easier.
    findings after the gateway checks them, `github.rerun_ci` (decision 63), which
    re-runs a tracked PR's failed runs at its current head, once per head, and
    `github.first_response` (decision 78), Mira's first response to a PR or issue the
-   project hasn't answered, after the gateway checks its text. Adding another `auto`
-   kind is Matt's decision.
+   project hasn't answered, after the gateway checks its text, and `github.approve_pr`
+   (decision 84), which the gateway alone creates to approve a maintainer's low-risk PR
+   once every gate in `config/review.yaml` passes; it never merges. Adding another
+   `auto` kind is Matt's decision.
 4. **Agents never block.** `request_action` returns a decision id at once.
 5. **Owner rights** come only from the `OWNER_TELEGRAM_ID` and `OWNER_DISCORD_ID`
    secrets. `config/people.yaml` grants read-and-ask access only.
@@ -72,7 +74,7 @@ Matt writes British English. Keep messages plain and short.
 | `config/network.yaml` | Phase, `schedules_enabled`, repos in scope, budgets |
 | `config/permissions.yaml` | Action kinds (risk, executor, `auto`), what each agent may request, `approvals_app`, `review_check_required` |
 | `config/models.yaml` | Model tiers, and effort per agent and per task (decision 65); specs name a tier, never a model id |
-| `config/review.yaml` | How Mira reviews: areas, limits, tone, risk bands, path rules (decisions 35, 36) |
+| `config/review.yaml` | How Mira reviews: areas, limits, tone, risk bands, path rules (decisions 35, 36); approving maintainers' low-risk PRs (decision 84) |
 | `config/schedules.yaml` | Schedules (cron, per-run budget, prompt): Managed Agents deployments, or run by the gateway when they name a task (decision 67) |
 | `config/people.yaml` | People, roles, maintained repos, GitHub logins |
 | `config/people.ids.yaml` | Discord and Telegram ids by name; git-ignored, loaded into the `PEOPLE_IDS` secret |
@@ -82,7 +84,7 @@ Matt writes British English. Keep messages plain and short.
 | `skills/pr-review/` | Mira's review method (decision 69), written to the shared memory store at deploy; `NOTICE.md` credits its sources |
 | `scripts/compile.ts` | Validates config and writes `gateway/src/generated/network.json` |
 | `scripts/deploy.ts` | Creates or updates agents, vaults, memory stores and deployments; writes `deployed.json` |
-| `gateway/src/` | The Worker: `index.ts` routes, `tools.ts` custom tools (defined in `toolDefs.ts`, input checked by `schema.ts`), `actions.ts` one spec per action kind (check, card, run), `executors.ts` dispatch, `review.ts` PR facts, risk and merge checks, `workflows.ts` workflow safety, `risk.ts` risk levels, `agents.ts` sessions and cards, `sessions.ts` event processing and housekeeping, `followUp.ts` waking Ada about blocked tasks and failed decisions, `githubEvents.ts` GitHub events (lapsing decisions, merge card refreshes, Mira's wakes, the daily check), `changes.ts` the self-improvement loop's changes (proposal checks, Mandla's tasks, `submit_change`, measuring), `schedules.ts` and `cron.ts` the schedules the gateway runs itself (decision 67), `community.ts` the PR history and Vera's community metrics (decision 76) |
+| `gateway/src/` | The Worker: `index.ts` routes, `tools.ts` custom tools (defined in `toolDefs.ts`, input checked by `schema.ts`), `actions.ts` one spec per action kind (check, card, run), `executors.ts` dispatch, `review.ts` PR facts, risk and merge checks, `workflows.ts` workflow safety, `risk.ts` risk levels, `agents.ts` sessions and cards, `sessions.ts` event processing and housekeeping, `followUp.ts` waking Ada about blocked tasks and failed decisions, `githubEvents.ts` GitHub events (lapsing decisions, merge card refreshes, Mira's wakes, the daily check), `changes.ts` the self-improvement loop's changes (proposal checks, Mandla's tasks, `submit_change`, measuring), `schedules.ts` and `cron.ts` the schedules the gateway runs itself (decision 67), `community.ts` the PR history and Vera's community metrics (decision 76), `autoApprove.ts` approving maintainers' low-risk PRs (decision 84) |
 | `gateway/test/` | vitest suite with an in-memory D1 and fakes for every external API |
 
 ## Commands

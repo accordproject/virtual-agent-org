@@ -63,3 +63,22 @@ path_rules:
     note: Samples must still compile with @accordproject/template-engine.
   - glob: ".github/workflows/**"
     note: Workflow changes are security findings, at least should-fix.
+
+# Approving maintainers' low-risk PRs (decision 84). After the review check posts its
+# review, the gateway works out whether the PR qualifies: the author maintains this repo
+# (people.yaml), the risk band is low, its one ai/kind:* label is in `kinds`, the review
+# has no blocking or should-fix finding and nothing in security or api_compat, the review
+# check rated it safe with at least `min_confidence`, decision 35's merge checks pass
+# (apart from approval), and it was never reverted. Every verdict is recorded.
+#   off:    no verdict.
+#   shadow: the verdict is recorded and never posted.
+#   on:     an eligible PR gets an approving review from the gateway's App and the label
+#           ai/decision:auto-approved, within daily_cap. It never merges; the author does.
+# A revert or follow-up fix of an approved PR pauses approvals everywhere until the
+# owner sends /autoapprove on. Modes change only here, by a reviewed PR.
+auto_approve:
+  mode: shadow               # off | shadow | on: the default for repos not listed below
+  repos: {}                  # owner/name: mode, e.g. { accordproject/template-playground: on }
+  kinds: [docs, typo, test]  # ai/kind:* labels that may qualify
+  min_confidence: 8          # 1-10, from the review check's assessment
+  daily_cap: 3               # real approvals per UTC day, across the network

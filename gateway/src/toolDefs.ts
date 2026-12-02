@@ -381,6 +381,18 @@ export const TOOLS = {
         target: prTarget,
         summary: str("A short summary for the author: what the PR does well, what must change, what would make it mergeable"),
         findings: { type: "array", items: finding("The finding as the author will read it: what, why, and a suggested fix") },
+        assessment: {
+          type: "object",
+          description:
+            "Not posted. Your view of the change, one input to the gateway's own decision (decision 84). safe_change is true only if every " +
+            "change is docs or comments, added tests, formatting, typo fixes, removed dead code, added logging, or a refactor that changes no behaviour.",
+          properties: {
+            safe_change: { type: "boolean", description: "Every change is one of the safe kinds above" },
+            confidence: { type: "integer", minimum: 1, maximum: 10, description: "How sure you are of safe_change, 1-10" },
+            why: str("Why, in at most 300 characters"),
+          },
+          required: ["safe_change", "confidence", "why"],
+        },
       },
       required: ["target", "summary", "findings"],
     },

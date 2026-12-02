@@ -4,6 +4,11 @@ import { decisionCard, discordCard, discordCardFits } from "../src/format";
 import { parseTarget } from "../src/github";
 import { splitText } from "../src/telegram";
 import { PR_REVIEW_SKILL, handleTool } from "../src/tools";
+import { autoApproveCommand } from "../src/autoApprove";
+import { handleUpdate } from "../src/commands";
+import type { AutoApproveConfig, Person } from "../src/config";
+import type { Review } from "../src/db";
+import { APPROVAL_BODY, DEFAULT_REVIEW, autoApproveEligibility, autoApproveMode, factsFrom, parseAssessment, type Assessment, type Severity } from "../src/review";
 import { HEAD, NETWORK, SAFE_WORKFLOW, fakeGitHub, makeTestCtx, type FakePr } from "./helpers";
 
 describe("parsing", () => {
@@ -693,5 +698,291 @@ describe("labelling PRs (decision 41)", () => {
     await expect(label(ctx, { target: "someone/else#1", add: ["bug"] })).rejects.toThrow(/not in the configured repos/);
     expect(await label(ctx, { add: ["bug"] })).toBe(`DRY RUN: would add bug on ${T}`);
     expect(gh.pr.labels).toEqual([]);
+  });
+});
+
+describe("approving maintainers' low-risk PRs (decision 84)", () => {
+  const T = "accordproject/concerto#12";
+  const REF = { owner: "accordproject", repo: "concerto", number: 12 };
+  const AA = { mode: "shadow" as const, repos: {}, kinds: ["docs", "typo", "test"], min_confidence: 8, daily_cap: 3 };
+  const SAFE = { safe_change: true, confidence: 9, why: "Docs only: fixes two broken links." };
+  /** A maintainer's small docs PR, waiting only for an approval on GitHub. */
+  const DOCS: Partial<FakePr> = { author: "samlee", association: "MEMBER", files: ["docs/guide.md"], additions: 10, deletions: 2, reviews: [], mergeState: "BLOCKED", labels: ["ai/kind:docs"] };
+
+  describe("eligibility, gate by gate", () => {
+    const facts = async (pr: Partial<FakePr> = {}) => {
+      const gh = fakeGitHub({ ...DOCS, ...pr });
+      return factsFrom(DEFAULT_REVIEW, REF, (await gh.prDetail()) as any, gh.pr.files, gh.pr.runs as any);
+    };
+    const REVIEW = { id: "R-1", sha: HEAD, verdict: "approve" } as Review;
+    const check = async (
+      over: { pr?: Partial<FakePr>; review?: Review | null; findings?: { severity: Severity; area: string }[]; author?: { login: string | null; bot: boolean }; labels?: string[]; assessment?: Assessment | null; people?: Person[]; reverted?: boolean; paused?: string | null; cfg?: Partial<AutoApproveConfig> } = {},
+    ) => {
+      const f = await facts(over.pr);
+      return autoApproveEligibility(
+        { ...AA, ...over.cfg },
+        f,
+        over.review === undefined ? REVIEW : over.review,
+        over.findings ?? [],
+        over.author ?? { login: f.author, bot: false },
+        over.labels ?? ["ai/kind:docs", "documentation"],
+        over.assessment === undefined ? SAFE : over.assessment,
+        over.people ?? NETWORK.people!,
+        { reverted: over.reverted ?? false, paused: over.paused ?? null },
+      );
+    };
+
+    it("passes a maintainer's small docs PR that only lacks an approval", async () => {
+      expect(await check()).toEqual({ eligible: true, reasons: [] });
+    });
+
+    it("1. needs an author who maintains this repo, never a bot", async () => {
+      expect((await check({ pr: { author: "contrib" } })).reasons).toEqual(["author: contrib is not in people.yaml"]);
+      expect((await check({ pr: { author: "janedoe" } })).reasons).toEqual(["author: janedoe doesn't maintain accordproject/concerto"]); // TSC member, not a maintainer
+      expect((await check({ pr: { author: "alikhan" } })).reasons).toEqual(["author: alikhan doesn't maintain accordproject/concerto"]); // maintains nothing listed
+      expect((await check({ pr: { author: "dependabot[bot]" } })).reasons).toEqual(["author: dependabot[bot] is a bot"]);
+      expect((await check({ author: { login: "samlee", bot: true } })).reasons).toEqual(["author: samlee is a bot"]);
+      expect((await check({ author: { login: null, bot: false } })).reasons).toEqual(["author: unknown"]);
+      // people.yaml may give the repo's short name.
+      const short = NETWORK.people!.map((p) => (p.github === "samlee" ? { ...p, maintains: ["concerto"] } : p));
+      expect((await check({ people: short })).eligible).toBe(true);
+    });
+
+    it("2. needs the low risk band", async () => {
+      const r = await check({ pr: { files: ["src/parser.ts"] } });
+      expect(r.reasons).toEqual(["risk: medium (changes code, 12 changed lines)"]);
+      expect((await check({ pr: { additions: 200 } })).reasons).toEqual(["risk: medium (changes code, 202 changed lines)"]);
+    });
+
+    it("3. needs exactly one ai/kind label, and an allowed one", async () => {
+      expect((await check({ labels: ["documentation"] })).reasons).toEqual(["kind: no ai/kind label"]);
+      expect((await check({ labels: ["ai/kind:docs", "ai/kind:test"] })).reasons).toEqual(["kind: 2 ai/kind labels (docs, test)"]);
+      expect((await check({ labels: ["ai/kind:bugfix"] })).reasons).toEqual(["kind: bugfix is not one of docs, typo, test"]);
+      expect((await check({ labels: ["ai/kind:test"] })).eligible).toBe(true);
+    });
+
+    it("4. allows nits, but nothing blocking or should-fix, and nothing in security or api_compat", async () => {
+      expect((await check({ findings: [{ severity: "nit", area: "docs" }] })).eligible).toBe(true);
+      expect((await check({ findings: [{ severity: "should-fix", area: "docs" }] })).reasons).toEqual(["findings: 1 blocking or should-fix"]);
+      expect((await check({ findings: [{ severity: "nit", area: "security" }, { severity: "nit", area: "api_compat" }] })).reasons).toEqual(["findings: in security and api_compat"]);
+    });
+
+    it("5. needs the review check's assessment: safe, and confident enough", async () => {
+      expect((await check({ assessment: null })).reasons).toEqual(["assessment: missing or malformed"]);
+      expect((await check({ assessment: { ...SAFE, safe_change: false } })).reasons).toEqual(["assessment: not a safe change"]);
+      expect((await check({ assessment: { ...SAFE, confidence: 7 } })).reasons).toEqual(["assessment: confidence 7, under 8"]);
+      expect((await check({ assessment: { ...SAFE, confidence: 7 }, cfg: { min_confidence: 7 } })).eligible).toBe(true);
+    });
+
+    it("6. needs decision 35's merge checks, apart from approval", async () => {
+      // BLOCKED alone may be the missing approval, so it doesn't count; a conflict does.
+      expect((await check({ pr: { mergeState: "CLEAN" } })).eligible).toBe(true);
+      expect((await check({ pr: { mergeable: "CONFLICTING", mergeState: "DIRTY" } })).reasons).toEqual(["merge check: mergeable (mergeable is CONFLICTING)"]);
+      expect((await check({ pr: { draft: true } })).reasons).toEqual(["merge check: open (the PR is a draft)"]);
+      expect((await check({ review: null })).reasons).toEqual(["merge check: reviewed head (head is abcdef1, no reviewed sha given)", "merge check: review check (no review posted at abcdef1)"]);
+      expect((await check({ pr: { rollup: "FAILURE" } })).reasons).toEqual(["merge check: CI green (CI is failure)"]);
+      expect((await check({ pr: { unresolved: 1 } })).reasons).toEqual(["merge check: threads resolved (1 unresolved)"]);
+      expect((await check({ pr: { reviews: [{ login: "alikhan", state: "CHANGES_REQUESTED" }] } })).reasons).toEqual(["merge check: no changes requested (changes requested by alikhan)"]);
+    });
+
+    it("7 and 8. needs no revert history, and approvals not paused", async () => {
+      expect((await check({ reverted: true })).reasons).toEqual(["history: reverted or needed a follow-up fix"]);
+      expect((await check({ paused: "paused by the owner" })).reasons).toEqual(["paused: paused by the owner"]);
+    });
+
+    it("lists every failed gate, not just the first", async () => {
+      const r = await check({
+        pr: { author: "contrib", files: ["src/parser.ts"], rollup: "FAILURE", mergeState: "DIRTY", mergeable: "CONFLICTING" },
+        findings: [{ severity: "blocking", area: "security" }],
+        labels: [],
+        assessment: null,
+        reverted: true,
+        paused: "paused by the owner",
+      });
+      expect(r.eligible).toBe(false);
+      expect(r.reasons.map((x) => x.split(":")[0])).toEqual(["author", "risk", "kind", "findings", "findings", "assessment", "merge check", "merge check", "history", "paused"]);
+    });
+
+    it("reads an assessment strictly, and modes per repo", () => {
+      expect(parseAssessment(SAFE)).toEqual(SAFE);
+      for (const bad of [undefined, null, "safe", { ...SAFE, confidence: 11 }, { ...SAFE, confidence: 8.5 }, { ...SAFE, safe_change: "yes" }, { ...SAFE, why: "" }, { ...SAFE, why: "x".repeat(301) }]) {
+        expect(parseAssessment(bad)).toBeNull();
+      }
+      expect(autoApproveMode(undefined, "accordproject/concerto")).toBe("off");
+      expect(autoApproveMode({ ...AA, repos: { "accordproject/apap": "on" } }, "accordproject/APAP")).toBe("on");
+      expect(autoApproveMode({ ...AA, repos: { "accordproject/apap": "on" } }, "accordproject/concerto")).toBe("shadow");
+    });
+  });
+
+  describe("after a review check", () => {
+    const setup = (aa: Partial<AutoApproveConfig> = {}, pr: Partial<FakePr> = {}) => {
+      const gh = fakeGitHub({ ...DOCS, ...pr });
+      const base = makeTestCtx().ctx.network;
+      const network = {
+        ...base,
+        review_check_required: true,
+        action_kinds: { ...base.action_kinds, "github.approve_pr": { risk: "low" as const, executor: "github" as const, auto: true } },
+        review: { ...DEFAULT_REVIEW, auto_approve: { ...AA, ...aa } },
+      };
+      return { gh, ...makeTestCtx({ dryRun: false, network, github: async () => gh as any }) };
+    };
+    const check = async (ctx: any, fakes: any, assessment: unknown = SAFE, findings: unknown[] = []) => {
+      await handleTool(ctx, "mira", "sesn_review", "request_review_check", { target: T, sha: HEAD, findings: [] });
+      const sid = Object.keys(fakes.sessions).at(-1)!;
+      return handleTool(ctx, "mira", sid, "submit_review", { target: T, summary: "Clear docs fix. Thank you.", findings, ...(assessment ? { assessment } : {}) });
+    };
+    const verdicts = async (ctx: any) => (await ctx.db.db.prepare("SELECT * FROM auto_approve_verdicts ORDER BY id").all()).results as any[];
+
+    it("in shadow mode, records the verdict and posts nothing more than the review", async () => {
+      const { ctx, fakes, gh } = setup();
+      expect(await check(ctx, fakes)).toMatch(/Posted review/);
+      expect(gh.posted).toHaveLength(1);
+      expect(gh.approvals).toHaveLength(0);
+      expect(gh.pr.labels).not.toContain("ai/decision:auto-approved");
+      const [v] = await verdicts(ctx);
+      expect(v).toMatchObject({ repo: "accordproject/concerto", number: 12, sha: HEAD, author: "samlee", mode: "shadow", eligible: 1, reasons: "[]", confidence: 9, approved: 0 });
+      expect((await ctx.db.listDecisions({ status: "all" })).map((d: any) => d.kind)).toEqual(["github.review"]);
+    });
+
+    it("in shadow mode, records why a PR doesn't qualify", async () => {
+      const { ctx, fakes } = setup({}, { author: "contrib", association: "CONTRIBUTOR" });
+      await check(ctx, fakes, null);
+      const [v] = await verdicts(ctx);
+      expect(v.eligible).toBe(0);
+      expect(JSON.parse(v.reasons)).toEqual(["author: contrib is not in people.yaml", "assessment: missing or malformed"]);
+    });
+
+    it("when off, writes no verdict", async () => {
+      const { ctx, fakes, gh } = setup({ mode: "off" });
+      await check(ctx, fakes);
+      expect(await verdicts(ctx)).toHaveLength(0);
+      expect(gh.approvals).toHaveLength(0);
+    });
+
+    it("when on for the repo, approves an eligible PR at the reviewed head, labels it, and never merges", async () => {
+      const { ctx, fakes, gh } = setup({ repos: { "accordproject/concerto": "on" } });
+      await check(ctx, fakes);
+      expect(gh.approvals).toEqual([{ commit_id: HEAD, body: APPROVAL_BODY }]);
+      expect(APPROVAL_BODY).not.toMatch(/agent|Mira|automated review/i);
+      expect(gh.merged).toHaveLength(0);
+      expect(gh.pr.labels.sort()).toEqual(["ai/decision:auto-approved", "ai/kind:docs", "ai/risk:low"]);
+      const d = (await ctx.db.listDecisions({ status: "all" })).find((x: any) => x.kind === "github.approve_pr");
+      expect(d).toMatchObject({ status: "executed", target: T, agent: "mira" });
+      const [v] = await verdicts(ctx);
+      expect(v).toMatchObject({ mode: "on", eligible: 1, approved: 1, decision_id: d!.id, github_review_id: 9001 });
+      const audit = (await (ctx.db as any).db.prepare("SELECT event_type, tool, detail FROM audit ORDER BY id").all()).results as any[];
+      expect(audit.find((a) => a.event_type === "gateway.auto_executed" && a.detail.includes("github.approve_pr"))).toBeTruthy();
+      expect(audit.find((a) => a.event_type === "github.write" && a.tool === "github.approve_pr")).toBeTruthy();
+      expect(fakes.sent).toHaveLength(0); // no card
+    });
+
+    it("when on, doesn't approve a PR that fails a gate", async () => {
+      const { ctx, fakes, gh } = setup({ mode: "on" });
+      await check(ctx, fakes, { ...SAFE, confidence: 5 });
+      expect(gh.approvals).toHaveLength(0);
+      expect(await verdicts(ctx)).toMatchObject([{ mode: "on", eligible: 0, approved: 0 }]);
+    });
+
+    it("keeps to the daily cap across the network", async () => {
+      const { ctx, fakes, gh } = setup({ mode: "on", daily_cap: 1 });
+      const earlier = await ctx.db.addAutoApproveVerdict({ repo: "accordproject/apap", number: 3, sha: "f00", author: "niallroche", mode: "on", eligible: true, reasons: [], confidence: 9 });
+      await ctx.db.setVerdictApproved(earlier, "D-50", 1);
+      await check(ctx, fakes);
+      expect(gh.approvals).toHaveLength(0);
+      expect((await verdicts(ctx)).at(-1)).toMatchObject({ eligible: 1, approved: 0 });
+      const audit = (await (ctx.db as any).db.prepare("SELECT detail FROM audit WHERE event_type = 'gateway.auto_approve_verdict'").all()).results as any[];
+      expect(JSON.parse(audit[0].detail).outcome).toBe("daily cap of 1 reached");
+    });
+
+    it("can't be requested through request_action", async () => {
+      const { ctx } = setup({ mode: "on" });
+      const mira = { ...ctx.network.agents.mira, requestable: [...ctx.network.agents.mira.requestable, "github.approve_pr"] };
+      ctx.network = { ...ctx.network, agents: { ...ctx.network.agents, mira } };
+      await expect(handleTool(ctx, "mira", "s", "request_action", { kind: "github.approve_pr", target: T, summary: "s", rationale: "r", risk: "low", payload: { sha: HEAD, body: "ok" } })).rejects.toThrow(/Only the gateway approves PRs/);
+    });
+
+    it("a revert of a PR it approved pauses approvals everywhere and tells the owner", async () => {
+      const { ctx, fakes, gh } = setup({ mode: "on" });
+      await check(ctx, fakes);
+      expect(gh.approvals).toHaveLength(1);
+      const out = await handleTool(ctx, "mira", "s", "record_review_outcome", { target: T, outcome: "reverted", note: "reverted in #20" });
+      expect(out).toMatch(/Recorded reverted .* Automatic approvals are now paused/);
+      expect(fakes.ops.at(-1)!.text).toMatch(/^<@111111111111111111> Automatic approvals are paused on every repo\.\naccordproject\/concerto#12 was approved automatically and then reverted: reverted in #20/);
+      expect(fakes.ops.at(-1)!.ids).toEqual(["111111111111111111"]);
+      expect(await autoApproveCommand(ctx, "status")).toMatch(/Paused: accordproject\/concerto#12 was approved/);
+      // The next eligible PR is recorded as paused, not approved.
+      gh.pr.head = "1".repeat(40);
+      gh.pr.labels = ["ai/kind:docs"];
+      await handleTool(ctx, "mira", "sesn_review", "request_review_check", { target: T, sha: gh.pr.head, findings: [] });
+      const sid = Object.keys(fakes.sessions).at(-1)!;
+      await handleTool(ctx, "mira", sid, "submit_review", { target: T, summary: "Clear docs fix.", findings: [], assessment: SAFE });
+      expect(gh.approvals).toHaveLength(1);
+      expect(JSON.parse((await verdicts(ctx)).at(-1).reasons)).toEqual(["history: reverted or needed a follow-up fix", expect.stringMatching(/^paused: /)]);
+      expect(await autoApproveCommand(ctx, "on")).toMatch(/resumed/);
+      expect(await autoApproveCommand(ctx, "status")).toMatch(/Not paused/);
+    });
+
+    it("a revert after a shadow verdict is only recorded", async () => {
+      const { ctx, fakes } = setup();
+      await check(ctx, fakes);
+      expect(await handleTool(ctx, "mira", "s", "record_review_outcome", { target: T, outcome: "follow_up" })).toBe(`Recorded follow_up for ${T}.`);
+      expect(fakes.ops).toHaveLength(0);
+      expect(await autoApproveCommand(ctx, "status")).toMatch(/Not paused/);
+    });
+
+    it("gives Vera the week's verdicts, gates and the go/no-go signal in read_audit", async () => {
+      const { ctx, fakes } = setup();
+      await check(ctx, fakes);
+      await ctx.db.addAutoApproveVerdict({ repo: "accordproject/apap", number: 4, sha: "b".repeat(40), author: "contrib", mode: "shadow", eligible: false, reasons: ["author: contrib is not in people.yaml", "kind: no ai/kind label"], confidence: null });
+      await ctx.db.recordGitHubEvent({ delivery: "d1", target: T, event: "pull_request_review", action: "submitted", actor: "alikhan", association: null, sha: HEAD, detail: "changes_requested" });
+      await ctx.db.recordGitHubEvent({ delivery: "d2", target: T, event: "pull_request_review", action: "submitted", actor: "samlee", association: null, sha: HEAD, detail: "changes_requested" }); // the author: not counted
+      const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
+      const a = JSON.parse(await handleTool(ctx, "vera", "s", "read_audit", { since })).auto_approve;
+      expect(a).toMatchObject({ verdicts: 2, by_mode: { shadow: 2 }, eligible: 1, approvals: 0, eligible_later_changes_requested: 1, eligible_later_reverted_or_fixed: 0, paused: null });
+      expect(a.ineligible_by_gate).toEqual([{ gate: "author", count: 1 }, { gate: "kind", count: 1 }]);
+      expect(a.eligible_went_wrong).toEqual([{ target: T, sha: "abcdef1", approved: false, changes_requested_by: ["alikhan"], outcomes: [] }]);
+    });
+  });
+
+  describe("/autoapprove", () => {
+    const tg = (from: number, text: string) => ({ update_id: 1, message: { message_id: 1, from: { id: from }, chat: { id: from, type: "private" as const }, text } });
+
+    it("is the owner's alone, in Telegram", async () => {
+      const { ctx, fakes } = makeTestCtx({ network: { ...NETWORK, review: { ...DEFAULT_REVIEW, auto_approve: AA } } });
+      await handleUpdate(ctx, tg(66, "/autoapprove off")); // a maintainer, not the owner
+      expect(fakes.sent).toHaveLength(0);
+      expect(await ctx.db.getState("auto_approve_paused")).toBeNull();
+      await handleUpdate(ctx, tg(42, "/autoapprove status"));
+      expect(fakes.sent.at(-1)!.text).toMatch(/accordproject\/concerto: shadow\nNot paused\.\nToday \(UTC\): 0 of 3 approvals\./);
+      await handleUpdate(ctx, tg(42, "/autoapprove off"));
+      expect(fakes.sent.at(-1)!.text).toMatch(/paused on every repo/);
+      expect(await ctx.db.getState("auto_approve_paused")).toMatchObject({ value: { reason: "paused by the owner" } });
+      await handleUpdate(ctx, tg(42, "/autoapprove on"));
+      expect(fakes.sent.at(-1)!.text).toMatch(/resumed\. They were paused: paused by the owner/);
+      expect(await ctx.db.getState("auto_approve_paused")).toBeNull();
+    });
+
+    it("is the owner's alone, in Discord", async () => {
+      const { ctx, fakes } = makeTestCtx({ network: { ...NETWORK, review: { ...DEFAULT_REVIEW, auto_approve: AA } } });
+      const { handleInteraction } = await import("../src/discordInteractions");
+      const run = async (user: string, action: string) => {
+        const later: Promise<unknown>[] = [];
+        const res: any = await handleInteraction(ctx, { type: 2, token: "t", member: { user: { id: user } }, data: { name: "autoapprove", options: [{ name: "action", value: action }] } }, (p) => later.push(p));
+        await Promise.all(later);
+        return res;
+      };
+      expect((await run("123456789012345678", "off")).data.content).toBe("Only the owner can change automatic approvals.");
+      expect(await ctx.db.getState("auto_approve_paused")).toBeNull();
+      await run("111111111111111111", "off");
+      expect(fakes.originals.at(-1)!.content).toMatch(/paused on every repo/);
+      expect(await ctx.db.getState("auto_approve_paused")).not.toBeNull();
+    });
+
+    it("says when it isn't configured, and that modes change only by a config PR", async () => {
+      const { ctx } = makeTestCtx();
+      expect(await autoApproveCommand(ctx, "status")).toMatch(/not configured, so off everywhere\n- accordproject\/concerto: off/);
+      expect(await autoApproveCommand(ctx, "on")).toMatch(/weren't paused\. Modes change only by a PR to config\/review.yaml/);
+      expect(await autoApproveCommand(ctx, "shadow")).toBe("Usage: /autoapprove on|off|status");
+    });
   });
 });

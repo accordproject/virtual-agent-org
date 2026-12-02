@@ -175,7 +175,7 @@ export class GitHub {
     return res.total_count > runs.length ? null : runs;
   }
 
-  /** A review that only comments: the agents never approve or request changes as a reviewer. */
+  /** A review that only comments: the agents never approve or request changes as a reviewer (the gateway's approvePr is its own). */
   createReview(r: Required<RepoRef>, p: { commit_id: string; body: string; comments: { path: string; line: number; body: string }[] }) {
     return this.call<{ html_url: string }>("POST", `/repos/${r.owner}/${r.repo}/pulls/${r.number}/reviews`, {
       commit_id: p.commit_id,
@@ -183,6 +183,16 @@ export class GitHub {
       event: "COMMENT",
       comments: p.comments.map((c) => ({ ...c, side: "RIGHT" })),
     });
+  }
+
+  /** The gateway's one approving review (decision 84): a maintainer's low-risk PR, at the head it checked. Never merges. */
+  approvePr(r: Required<RepoRef>, p: { commit_id: string; body: string }) {
+    return this.call<{ id: number; html_url: string }>("POST", `/repos/${r.owner}/${r.repo}/pulls/${r.number}/reviews`, { commit_id: p.commit_id, body: p.body, event: "APPROVE" });
+  }
+
+  /** Withdraws an approving review the gateway posted, when the PR gets new commits. */
+  dismissReview(r: Required<RepoRef>, reviewId: number, message: string) {
+    return this.call("PUT", `/repos/${r.owner}/${r.repo}/pulls/${r.number}/reviews/${reviewId}/dismissals`, { message, event: "DISMISS" });
   }
 
   async labels(r: Required<RepoRef>): Promise<string[]> {

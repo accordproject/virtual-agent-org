@@ -236,6 +236,20 @@ export function fakeGitHub(pr: Partial<FakePr> = {}) {
       posted.push(review);
       return { html_url: `https://github.com/accordproject/concerto/pull/12#pullrequestreview-${posted.length}` };
     },
+    /** Approving reviews the gateway posted (decision 84), and the ones it dismissed. */
+    approvals: [] as { commit_id: string; body: string }[],
+    approvePr: async (_r: unknown, a: { commit_id: string; body: string }) => {
+      gh.approvals.push(a);
+      const id = 9000 + gh.approvals.length;
+      return { id, html_url: `https://github.com/accordproject/concerto/pull/12#pullrequestreview-${id}` };
+    },
+    dismissals: [] as { id: number; message: string }[],
+    failDismiss: null as string | null,
+    dismissReview: async (_r: unknown, id: number, message: string) => {
+      if (gh.failDismiss) throw new Error(gh.failDismiss);
+      gh.dismissals.push({ id, message });
+      return {};
+    },
     labels: async () => {
       if (gh.rejectLabels) throw new Error("GitHub GET /labels: 403 Resource not accessible by integration");
       return [...p.labels];

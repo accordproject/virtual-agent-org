@@ -125,10 +125,14 @@ week, then:
    to three `quotes`, and up to 30 rows as `audit:<id>` in `ids`. Take each type's
    total from `gateway_error_counts`: `gateway_errors` stops at 200 rows, so it can
    undercount. Leave the list out when there were none.
-4. In the scorecard's text for Ada, list each change result in one line, and say when
+4. **Automatic approvals**, under `network.auto_approve`: copy `read_audit`'s
+   `auto_approve` as it comes (decision 84).
+5. In the scorecard's text for Ada, list each change result in one line, and say when
    a result overlaps another change to the same agent, since their figures are
    shared. Then list each gateway error group in one line, most frequent first, and
-   mark any that also appeared last week as recurring.
+   mark any that also appeared last week as recurring. Then one line on automatic
+   approvals: verdicts, eligible, real approvals, and every eligible PR that later met a
+   changes-requested review, a revert or a follow-up fix.
 
 ## Sage's KPI (weekly)
 

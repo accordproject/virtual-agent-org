@@ -102,7 +102,7 @@ Critical actions are never given to agents as tools. Each agent has a custom too
    the agent in its next session.
 5. A rejection note goes back to the agent as an instruction.
 
-Three action kinds run without the owner, each after the gateway's own checks:
+These action kinds run without the owner, each after the gateway's own checks:
 
 - `github.approve_ci` (decision 20): Mira may approve waiting CI runs on a fork PR after
   reviewing it. The gateway itself sends any PR that touches workflows, build scripts,
@@ -114,6 +114,9 @@ Three action kinds run without the owner, each after the gateway's own checks:
 - `github.rerun_ci` (decision 63): Mira may re-run the failed jobs of a tracked PR's CI
   when she judges the failure flaky. The gateway allows it once per head, only for runs
   that failed at the PR's current head, and puts any she rates high risk to the owner.
+- `github.approve_pr` (decision 84): only the gateway creates it, after a review check,
+  when a maintainer's low-risk PR passes every gate in `config/review.yaml`'s
+  `auto_approve` and that repo's mode is `on`. It approves and never merges.
 
 A merge proposal is checked by the gateway itself, not just by the model, when it is
 queued and again on approval (decision 35). The checks: the reviewed head, a posted
@@ -124,6 +127,20 @@ card lists the checks, with the files and lines changed, the review's findings b
 severity, the CI runs and links to the PR and diff. If the only failed check is that
 GitHub reports the PR blocked, the gateway tells the owner once per head, with the link;
 an approval on GitHub then leads to a merge proposal (decision 81).
+
+After the review check posts its review, the gateway decides in code whether to approve
+the PR itself (decision 84), borrowing two ideas: an AI reviewer approves only what the
+author could already merge, and a funnel of cheap checks comes before the model's view.
+The author must maintain the repo (`people.yaml`); the risk band must be low; its one
+`ai/kind` label must be docs, typo or test; the review must have nothing blocking or
+should-fix and nothing in security or API compatibility; the review check must rate the
+change safe with confidence of at least 8 out of 10; the merge checks must pass apart
+from approval; and the PR must never have been reverted. Every verdict is recorded. In
+`shadow` mode, the default, nothing more happens. In `on` mode, within a daily cap, the
+gateway's App posts an approving review and the maintainer merges. New commits withdraw
+the approval. A revert or follow-up fix of an approved PR pauses approvals everywhere
+until the owner sends `/autoapprove on`. Vera's weekly scorecard reports the verdicts
+and whether eligible PRs later went wrong.
 
 ## Safety rules
 

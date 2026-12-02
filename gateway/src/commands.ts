@@ -4,6 +4,7 @@ import { agentFromText, failureText, messageAgent, postDecision, replyToAgentMes
 import { decisionButtons, decisionCard } from "./format";
 import type { SentMessage } from "./db";
 import { cap, type Ctx } from "./context";
+import { autoApproveCommand } from "./autoApprove";
 import { approve, askAda, markDone, pause, reject, resume, revoke, stop } from "./controls";
 import type { Role } from "./env";
 import { OVER_ALLOWANCE, describePerson, memberPrefix, roleFor, startedByFor, withinMemberAllowance } from "./people";
@@ -28,6 +29,7 @@ const HELP = `Commands
 /pause <agent> · /resume <agent>
 /stop <agent|all> — interrupt sessions, reject its open decisions
 /revoke <agent> confirm — stop and purge its credentials
+/autoapprove on|off|status — automatic approval of maintainers' low-risk PRs
 /whoami`;
 
 export async function handleUpdate(ctx: Ctx, u: TgUpdate): Promise<void> {
@@ -219,6 +221,11 @@ async function handleMessage(ctx: Ctx, m: TgMessage) {
         await reply(out.join("\n\n"));
         return;
       }
+      case "/autoapprove":
+        // Owner only (decision 84): on lifts a pause, off pauses, status reports. Modes change only by a config PR.
+        if (!can("control")) return;
+        await reply(await autoApproveCommand(ctx, agentArg));
+        return;
       default:
         await reply(`Unknown command. ${HELP}`);
     }

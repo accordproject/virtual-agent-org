@@ -6,6 +6,7 @@
 
 import { inScope, safeJson } from "./actions";
 import { AgentUnavailable, refreshDecisionCard, startSession, taskModel } from "./agents";
+import { withdrawStaleApprovals } from "./autoApprove";
 import { outOfSubrequests, type Ctx } from "./context";
 import { AFTER_RERUN, type GitHubEvent, type Wake } from "./db";
 import { parseTarget, type RepoRef } from "./github";
@@ -125,6 +126,8 @@ export async function applyEvent(ctx: Ctx, n: Normalised): Promise<void> {
         const pr = await (await ctx.github()).pull(parseTarget(e.target) as Required<RepoRef>);
         if (pr.state !== "open") break;
         await lapseOldHeads(ctx, e.target, pr.head.sha);
+        // Decision 84: the gateway's approval was of another head, so it withdraws it.
+        await withdrawStaleApprovals(ctx, e.target, pr.head.sha);
         await queueReview(ctx, e.target, pr.head.sha, REVIEW_DELAY);
         break;
       }
@@ -527,6 +530,7 @@ async function checkTarget(ctx: Ctx, target: string, ref: Required<RepoRef>): Pr
   if (!pr) return false;
   const f = await prFacts(ctx, ref);
   await lapseOldHeads(ctx, target, f.sha);
+  await withdrawStaleApprovals(ctx, target, f.sha);
   await onPrMoved(ctx, target, f);
   if (!f.draft && f.ci === "success") await queueReview(ctx, target, f.sha, 0);
   if (!f.draft && f.ci === "failure" && f.ci_finished) await queueCiFailed(ctx, target, f.sha);

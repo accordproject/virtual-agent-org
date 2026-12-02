@@ -221,7 +221,7 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
 - Typed findings and their outcomes live in the gateway's database, so the share of
   findings maintainers act on is computed, not estimated.
 
-**36. Who posts PR reviews** · RESOLVED: the gateway, as a second `auto` kind
+**36. Who posts PR reviews** · RESOLVED (amended by 84): the gateway, as a second `auto` kind
 
 - The review check submits its confirmed findings with `submit_review`, and the gateway
   posts them as one review that only comments: it never approves or requests changes.
@@ -1025,3 +1025,48 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
 - An MCP server refusing the credential in an agent's vault tells the owner which token
   to replace and how, once a day per agent and server, instead of once per error.
 - These are held in a new `gateway_state` table (migration 0016).
+
+**84. Approving maintainers' low-risk PRs** · RESOLVED (amends 36): shadow first
+
+- Every merge waits for the owner's card, and most of the wait is on small docs and test
+  PRs from people who already maintain the repo. A new `auto` kind, `github.approve_pr`,
+  lets the gateway approve such a PR on GitHub. It approves and never merges: the
+  maintainer merges, and `github.merge` and its card are unchanged. Only the gateway
+  creates it, after a review check; it can't be requested.
+- Two published ideas: an AI reviewer may approve only when the author already has merge
+  rights on what it changes, and everyone else gets a "shadow" verdict that is recorded
+  but never posted (PyTorch's GreenLight); and a funnel of cheap, deterministic checks
+  before the model, where only an allowlist of safe change types qualifies and any one
+  risk signal sends the PR to a person (Meta's RADAR). Start strict, loosen with evidence.
+- The gates, all of which must pass: the author is a maintainer of the repo in
+  `people.yaml`, and not a bot; the risk band is low; the PR has exactly one `ai/kind`
+  label, and it is in `kinds` (docs, typo, test); the posted review has no blocking or
+  should-fix finding and no finding in `security` or `api_compat`; the review check
+  rated the change safe with confidence of at least `min_confidence` (8 of 10); decision
+  35's merge checks pass at the reviewed head, apart from approval (a PR GitHub reports
+  blocked counts as passing, since a missing approval blocks it); the PR has no reverted
+  or follow-up outcome; and approvals aren't paused. Every verdict lists all the gates it
+  failed.
+- The review check's assessment (`safe_change`, `confidence`, `why`) is one input to the
+  gateway's decision, never the decision; a missing or malformed one counts as not safe.
+  `safe_change` covers only docs or comments, added tests, formatting, typo fixes,
+  removed dead code, added logging, and refactors that change no behaviour.
+- Modes per repo in `config/review.yaml`: `off`, `shadow` (records the verdict only) and
+  `on` (approves within a daily cap of 3 across the network). Every repo starts on
+  shadow. Modes change only by a config PR.
+- New commits on an approved PR withdraw the approval; the review wake then reviews the
+  new head, which may approve again. A revert or follow-up fix of an approved PR pauses
+  approvals on every repo and tells the owner; `/autoapprove on` lifts the pause,
+  `/autoapprove off` sets one and `/autoapprove status` reports, for the owner only, in
+  Telegram and Discord. A revert after a shadow verdict is only recorded.
+- Vera's weekly scorecard reports the verdicts, the gates that failed most, real
+  approvals, and every eligible PR later met by a changes-requested review, a revert or a
+  follow-up fix. Go/no-go for the first repo: at least 15 eligible verdicts over about
+  four weeks, none of which later went wrong. Widen a month later if nothing was
+  reverted.
+- Verdicts are in a new `auto_approve_verdicts` table (migration 0017); the pause is a
+  `gateway_state` key.
+- Not chosen: GreenLight itself (built for a far larger project); a learned risk score
+  or per-author trust score; merging automatically; approving PRs from contributors who
+  aren't maintainers, since review is how they learn and grow into maintainers; and bot
+  or Felix PRs as a class, which shadow data may support later.

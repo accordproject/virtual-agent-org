@@ -46,6 +46,11 @@ action_kinds:
   # auto (decision 63): runs without Matt, on the gateway's checks: tracked PR, failed
   # runs at the current head only, once per head.
   github.rerun_ci:     { risk: low,    executor: github, auto: true }
+  # Approves a maintainer's low-risk PR on GitHub (decision 84). auto: no card. Only the
+  # gateway creates it, after a review check, when every gate in review.yaml's
+  # auto_approve passes and that repo's mode is on, within the daily cap. It approves and
+  # never merges; a new head withdraws it. Never requestable through request_action.
+  github.approve_pr:   { risk: low,    executor: github, auto: true }
   # Felix's fix for a tracked PR's failed CI (decision 63): a PR into the PR's branch
   # when it is in the same repo, or the files as a comment for a fork's author.
   github.fix_pr:       { risk: medium, executor: github }

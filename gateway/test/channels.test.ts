@@ -309,7 +309,7 @@ describe("discord bot (decision 15B)", () => {
   it("registers commands that list only active agents", async () => {
     const { commandDefinitions } = await import("../src/discordInteractions");
     const defs = commandDefinitions([{ name: "ada", title: "Chief of Staff" }, { name: "mira", title: "Maintainer Desk" }]);
-    expect(defs.map((d) => d.name)).toEqual(["ada", "ask", "status", "queue", "pause", "stop", "Reply to agent"]);
+    expect(defs.map((d) => d.name)).toEqual(["ada", "ask", "status", "queue", "pause", "stop", "autoapprove", "Reply to agent"]);
     expect((defs.at(-1) as any).type).toBe(3); // a message command, in the message's Apps menu
     const ask = defs.find((d) => d.name === "ask") as any;
     expect(ask.options[0].choices).toEqual([
