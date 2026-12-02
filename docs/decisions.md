@@ -1064,6 +1064,15 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
   follow-up fix. Go/no-go for the first repo: at least 15 eligible verdicts over about
   four weeks, none of which later went wrong. Widen a month later if nothing was
   reverted.
+- An approval only saves time where GitHub counts it. Every repo in scope requires an
+  approving review; apap also requires a code owner's and template-engine a review from
+  the maintainers team, which an App can't give. Before any repo goes `on`: test on the
+  sandbox repo whether GitHub counts the App's approval. If it does, each repo going `on`
+  leaves docs and test files without an owner in CODEOWNERS, and template-engine's
+  required-reviewer rule is limited to code paths, so only those PRs need just the one
+  approval. Code changes still need a person. Not chosen: a machine-user maintainer
+  account (a TSC policy change, and a credential that can approve anything), or bypass
+  (decision 81).
 - Verdicts are in a new `auto_approve_verdicts` table (migration 0017); the pause is a
   `gateway_state` key.
 - Not chosen: GreenLight itself (built for a far larger project); a learned risk score
