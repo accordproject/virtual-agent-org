@@ -22,7 +22,64 @@ export function stopReason(events: SessionEvent[]): string {
   return "";
 }
 
-export async function processSession(ctx: Ctx, sessionId: string): Promise<void> {
+/**
+ * The events an idle session is waiting on: the ids in its latest `requires_action`
+ * stop reason. Empty if it isn't waiting.
+ */
+export function waitingOn(events: SessionEvent[]): string[] {
+  for (let i = events.length - 1; i >= 0; i--) {
+    if (events[i].type !== "session.status_idle") continue;
+    const r = events[i].stop_reason;
+    return r?.type === "requires_action" ? (r.event_ids ?? []) : [];
+  }
+  return [];
+}
+
+/**
+ * How long one pass handles a session's events before leaving the rest for the next
+ * pass. A webhook's work runs after its response, where the Workers runtime cuts it off
+ * at 30 seconds; a handler cut off part-way never releases its claim (decision 84).
+ */
+export const PASS_SECONDS = 20;
+
+/** What an agent is told about a tool call the gateway was cut off while running (decision 84). */
+export function interruptedAnswer(tool: string): string {
+  return (
+    `Error: the gateway was cut off while running ${tool}, so it can't say whether it took effect. ` +
+    "Check before calling it again: a request_action may already have its decision, and a label or comment may already be on GitHub. " +
+    "Then carry on."
+  );
+}
+
+/**
+ * Answers the custom tool calls an idle session waits on that no pass will ever answer:
+ * claimed by a pass that was cut off (claimed over five minutes ago, never done), or no
+ * longer claimed though a pass went past it (the claim was pruned). A stored answer is sent again; otherwise
+ * the agent is told the call was interrupted. Each is answered once (decision 84).
+ */
+async function answerStranded(ctx: Ctx, agent: string, sessionId: string, events: SessionEvent[], ids: string[], through: string | null) {
+  const bookmark = through ? events.findIndex((x) => x.id === through) : -1;
+  for (const id of ids) {
+    const at = events.findIndex((x) => x.id === id);
+    const e = events[at];
+    if (e?.type !== "agent.custom_tool_use") continue;
+    const claim = await ctx.db.claimState(id);
+    if (claim && (claim.done || !claim.settled)) continue;
+    // Unclaimed and after the bookmark: no pass has reached it yet.
+    if (!claim && at > bookmark) continue;
+    if (!(await ctx.db.claimEvent(`stranded:${id}`))) continue;
+    const stored = await ctx.db.toolResult(id);
+    const answer = stored ?? interruptedAnswer(e.name ?? "the tool");
+    if (stored === null) await ctx.db.saveToolResult(id, answer);
+    await ctx.managed.sendToolResult(sessionId, id, answer);
+    if (!claim) await ctx.db.claimEvent(id);
+    await ctx.db.markEventDone(id);
+    await ctx.db.audit({ agent, session_id: sessionId, event_id: id, event_type: "gateway.tool_interrupted", tool: e.name, detail: { resent: stored !== null } });
+  }
+}
+
+export async function processSession(ctx: Ctx, sessionId: string, clock: () => number = Date.now): Promise<void> {
+  const started = clock();
   const session = await ctx.managed.retrieveSession(sessionId);
   let row = await ctx.db.getSession(sessionId);
   const agent = row?.agent ?? agentByManagedId(sessionAgentId(session) ?? "", ctx.deployed);
@@ -42,10 +99,20 @@ export async function processSession(ctx: Ctx, sessionId: string): Promise<void>
   const start = doneThrough ? events.findIndex((e) => e.id === doneThrough) + 1 : 0;
   let through = doneThrough;
   let contiguous = true;
+  // Decision 84: a session started before its agent's vault was replaced reports credential errors that need no action.
+  const current = ctx.deployed.agents[agent]?.vault_ids ?? [];
+  const oldVault = Array.isArray(session.vault_ids) && current.length > 0 && !session.vault_ids.some((v) => current.includes(v));
+  let deferred = false;
   for (const e of events.slice(start)) {
+    // Leave the rest for the next pass rather than be cut off in the middle of a handler (decision 84).
+    if (clock() - started > PASS_SECONDS * 1000) {
+      await ctx.db.audit({ agent, session_id: sessionId, event_type: "gateway.pass_deferred", detail: { from: e.id } });
+      deferred = true;
+      break;
+    }
     if (await ctx.db.claimEvent(e.id)) {
       try {
-        await handleEvent(ctx, agent, sessionId, { chat_id: row?.chat_id ?? null, discord_user: row?.discord_user ?? null }, e);
+        await handleEvent(ctx, agent, sessionId, { chat_id: row?.chat_id ?? null, discord_user: row?.discord_user ?? null, oldVault }, e);
         await ctx.db.markEventDone(e.id);
       } catch (err) {
         // Let the sweeper retry this event later.
@@ -64,6 +131,9 @@ export async function processSession(ctx: Ctx, sessionId: string): Promise<void>
   if (through && through !== doneThrough) await ctx.db.setEventsDoneThrough(sessionId, through);
 
   const status = session.status === "idle" ? `idle:${stopReason(events)}` : session.status;
+  // Only a recent session is unstuck; an older one's work is out of date, and housekeeping marks it stale.
+  const recent = !row?.created_at || Date.parse(`${row.created_at.replace(" ", "T")}Z`) > Date.now() - RETENTION.staleSessionDays * 86_400_000;
+  if (status === "idle:requires_action" && recent && !deferred) await answerStranded(ctx, agent, sessionId, events, waitingOn(events), through);
   await ctx.db.updateSession(sessionId, status, costCents(session), sessionTokens(session));
 
   if (row?.task_id) {
@@ -154,7 +224,7 @@ async function handleEvent(
   ctx: Ctx,
   agent: string,
   sessionId: string,
-  origin: { chat_id: number | null; discord_user: string | null },
+  origin: { chat_id: number | null; discord_user: string | null; oldVault?: boolean },
   e: SessionEvent,
 ) {
   switch (e.type) {
@@ -238,6 +308,8 @@ async function handleEvent(
       await ctx.db.audit({ agent, session_id: sessionId, event_id: e.id, event_type: e.type, detail: e });
       const error = (e.error ?? {}) as { type?: string; mcp_server_name?: string };
       if (error.type === "mcp_authentication_failed_error") {
+        // A session on a replaced vault can't use the new credential, and needs nothing from Matt (decision 84).
+        if (origin.oldVault) return;
         // Every session hits it until the credential is replaced: tell Matt once a day per agent and server (decision 83).
         const server = error.mcp_server_name ?? "MCP";
         const day = new Date().toISOString().slice(0, 10);

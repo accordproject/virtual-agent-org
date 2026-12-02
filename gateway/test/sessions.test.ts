@@ -8,7 +8,7 @@ import { cronMatches, localTime, parseCron } from "../src/cron";
 import { apiAvailable, apiDown } from "../src/health";
 import { ManagedAgentsError } from "../src/managed";
 import { CATCH_UP_MINUTES, MISSED_MAX_HOURS, latePrompt, runSchedules } from "../src/schedules";
-import { ORPHAN_DAYS, housekeeping, mcpAuthMessage, processSession, sessionWebhookFailed, sweep } from "../src/sessions";
+import { ORPHAN_DAYS, PASS_SECONDS, housekeeping, interruptedAnswer, mcpAuthMessage, processSession, sessionWebhookFailed, sweep } from "../src/sessions";
 import { DEPLOYED, NETWORK, fakeGitHub, makeTestCtx, memoryD1 } from "./helpers";
 
 describe("session processing", () => {
@@ -788,5 +788,127 @@ describe("when a credential is refused (decision 83)", () => {
     expect(alerts(fakes, /credential was refused/)).toEqual([{ chatId: 42, text: mcpAuthMessage("mira", "github"), opts: undefined }]);
     expect(mcpAuthMessage("mira", "github")).toContain("MIRA_GITHUB_TOKEN=… npm run deploy:agents -- --rotate-credentials");
     expect(alerts(fakes, /session error/)).toHaveLength(1);
+  });
+});
+
+describe("tool calls the gateway was cut off while running (decision 84)", () => {
+  const sql = (ctx: any, q: string, ...args: unknown[]) => ctx.db.db.prepare(q).bind(...args).run();
+  const answers = (fakes: { calls: { method: string; args: any[] }[] }) => fakes.calls.filter((c) => c.method === "sendToolResult").map((c) => c.args);
+  /** A session waiting on two report_status calls, the first answered, the second claimed by a pass that was cut off. */
+  const stranded = async (minutesAgo = 10) => {
+    const t = makeTestCtx();
+    const { ctx, fakes } = t;
+    await ctx.db.upsertSession({ id: "sesn_s", agent: "mira", origin: "task", status: "running" });
+    fakes.sessions.sesn_s = { id: "sesn_s", status: "idle", agent: { id: "agent_mira" } };
+    fakes.events.sesn_s = [
+      { id: "c1", type: "agent.custom_tool_use", name: "report_status", input: { done: [], doing: [], blocked: [] } },
+      { id: "c2", type: "agent.custom_tool_use", name: "label_pr", input: {} },
+      { id: "idle", type: "session.status_idle", stop_reason: { type: "requires_action", event_ids: ["c2"] } },
+    ];
+    await ctx.db.claimEvent("c2");
+    await sql(ctx, "UPDATE processed_events SET ts = datetime('now', ?) WHERE event_id = 'c2'", `-${minutesAgo} minutes`);
+    return t;
+  };
+
+  it("answers a call claimed by a pass that was cut off, once", async () => {
+    const { ctx, fakes } = await stranded();
+    await processSession(ctx, "sesn_s");
+    await processSession(ctx, "sesn_s");
+    expect(answers(fakes).filter((a) => a[1] === "c2")).toEqual([["sesn_s", "c2", interruptedAnswer("label_pr")]]);
+    expect((await ctx.db.claimState("c2"))?.done).toBe(true);
+    expect(await ctx.db.toolResult("c2")).toBe(interruptedAnswer("label_pr"));
+  });
+
+  it("sends a stored answer again rather than say it was interrupted", async () => {
+    const { ctx, fakes } = await stranded();
+    await ctx.db.saveToolResult("c2", "D-874 done");
+    await processSession(ctx, "sesn_s");
+    expect(answers(fakes).filter((a) => a[1] === "c2")).toEqual([["sesn_s", "c2", "D-874 done"]]);
+  });
+
+  it("leaves a call another pass may still be running, and one in a session over a week old", async () => {
+    const busy = await stranded(1);
+    await processSession(busy.ctx, "sesn_s");
+    expect(answers(busy.fakes).filter((a) => a[1] === "c2")).toEqual([]);
+
+    const old = await stranded();
+    await sql(old.ctx, "UPDATE sessions SET created_at = datetime('now', '-8 days') WHERE id = 'sesn_s'");
+    await processSession(old.ctx, "sesn_s");
+    expect(answers(old.fakes).filter((a) => a[1] === "c2")).toEqual([]);
+  });
+
+  it("answers a call whose claim was pruned once a pass went past it, but not one no pass has reached", async () => {
+    const { ctx, fakes } = await stranded();
+    await processSession(ctx, "sesn_s");
+    // Simulate the 14-day prune: the claim and stored answer are gone, the bookmark stays.
+    await sql(ctx, "DELETE FROM processed_events WHERE event_id IN ('c2', 'stranded:c2')");
+    await sql(ctx, "DELETE FROM tool_results WHERE event_id = 'c2'");
+    await processSession(ctx, "sesn_s");
+    expect(answers(fakes).filter((a) => a[1] === "c2")).toHaveLength(2);
+  });
+
+  it("leaves a call whose answer failed to send for the next pass to retry, not say it was interrupted", async () => {
+    const { ctx, fakes } = makeTestCtx();
+    await ctx.db.upsertSession({ id: "sesn_f", agent: "mira", origin: "task", status: "running" });
+    fakes.sessions.sesn_f = { id: "sesn_f", status: "idle", agent: { id: "agent_mira" } };
+    fakes.events.sesn_f = [
+      { id: "f1", type: "agent.custom_tool_use", name: "report_status", input: { done: [], doing: [], blocked: [] } },
+      { id: "f-idle", type: "session.status_idle", stop_reason: { type: "requires_action", event_ids: ["f1"] } },
+    ];
+    const send = ctx.managed.sendToolResult;
+    let fail = true;
+    ctx.managed.sendToolResult = (async (...a: [string, string, string]) => {
+      if (fail) throw new Error("Managed Agents 500");
+      return send(...a);
+    }) as typeof send;
+    await processSession(ctx, "sesn_f");
+    expect(await ctx.db.claimState("f1")).toBeNull();
+    fail = false;
+    await processSession(ctx, "sesn_f");
+    expect(answers(fakes).map((a) => a[2])).toEqual([expect.not.stringContaining("cut off")]);
+  });
+
+  it("stops a pass before it can be cut off, and leaves the rest for the next", async () => {
+    const { ctx, fakes } = makeTestCtx();
+    await ctx.db.upsertSession({ id: "sesn_l", agent: "mira", origin: "task", status: "running" });
+    fakes.sessions.sesn_l = { id: "sesn_l", status: "idle", agent: { id: "agent_mira" } };
+    fakes.events.sesn_l = [
+      { id: "l1", type: "agent.custom_tool_use", name: "report_status", input: { done: [], doing: [], blocked: [] } },
+      { id: "l2", type: "agent.custom_tool_use", name: "report_status", input: { done: [], doing: [], blocked: [] } },
+      { id: "l-idle", type: "session.status_idle", stop_reason: { type: "requires_action", event_ids: ["l1", "l2"] } },
+    ];
+    let now = 0;
+    const clock = () => (now += PASS_SECONDS * 600); // the second event falls past the limit
+    await processSession(ctx, "sesn_l", clock);
+    expect(answers(fakes).map((a) => [a[1], a[2]])).toEqual([["l1", expect.not.stringContaining("cut off")]]);
+    expect(await ctx.db.claimState("l2")).toBeNull();
+    await processSession(ctx, "sesn_l");
+    expect(answers(fakes).map((a) => a[1])).toEqual(["l1", "l2"]);
+    expect(answers(fakes).some((a) => String(a[2]).includes("cut off"))).toBe(false);
+  });
+
+  it("lets a session nobody touches go stale, though the sweep reads it", async () => {
+    const { ctx, fakes } = makeTestCtx();
+    await ctx.db.upsertSession({ id: "sesn_w", agent: "mira", origin: "task", status: "running" });
+    fakes.sessions.sesn_w = { id: "sesn_w", status: "idle", agent: { id: "agent_mira" }, stop_reason: { type: "requires_action" } };
+    await processSession(ctx, "sesn_w");
+    await sql(ctx, "UPDATE sessions SET updated_at = datetime('now', '-8 days') WHERE id = 'sesn_w'");
+    await processSession(ctx, "sesn_w");
+    await housekeeping(ctx);
+    expect((await ctx.db.getSession("sesn_w"))?.status).toBe("stale");
+  });
+
+  it("doesn't alert about credentials for a session on a replaced vault", async () => {
+    const { ctx, fakes } = makeTestCtx();
+    await ctx.db.upsertSession({ id: "sesn_v", agent: "mira", origin: "deployment", status: "running" });
+    fakes.sessions.sesn_v = { id: "sesn_v", status: "running", agent: { id: "agent_mira" }, vault_ids: ["vlt_old"] };
+    fakes.events.sesn_v = [{ id: "v1", type: "session.error", error: { type: "mcp_authentication_failed_error", mcp_server_name: "github" } }];
+    await processSession(ctx, "sesn_v");
+    expect(fakes.sent).toEqual([]);
+
+    fakes.sessions.sesn_v.vault_ids = ["vlt_mira"];
+    fakes.events.sesn_v.push({ id: "v2", type: "session.error", error: { type: "mcp_authentication_failed_error", mcp_server_name: "github" } });
+    await processSession(ctx, "sesn_v");
+    expect(fakes.sent.map((m) => m.text)).toEqual([mcpAuthMessage("mira", "github")]);
   });
 });
