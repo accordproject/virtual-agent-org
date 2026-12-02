@@ -126,7 +126,7 @@ export async function applyEvent(ctx: Ctx, n: Normalised): Promise<void> {
         const pr = await (await ctx.github()).pull(parseTarget(e.target) as Required<RepoRef>);
         if (pr.state !== "open") break;
         await lapseOldHeads(ctx, e.target, pr.head.sha);
-        // Decision 84: the gateway's approval was of another head, so it withdraws it.
+        // Decision 85: the gateway's approval was of another head, so it withdraws it.
         await withdrawStaleApprovals(ctx, e.target, pr.head.sha);
         await queueReview(ctx, e.target, pr.head.sha, REVIEW_DELAY);
         break;

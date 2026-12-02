@@ -38,7 +38,7 @@ test("validate checks review.yaml", () => {
   assert.ok(errs.includes("review.yaml: path_rules[0] needs a glob and a note"));
 });
 
-test("validate checks review.yaml's auto_approve (decision 84)", () => {
+test("validate checks review.yaml's auto_approve (decision 85)", () => {
   const cfg = loadAll();
   const bad = { mode: "always", repos: { concerto: "on", "accordproject/apap": "maybe" }, kinds: ["docs", "anything"], min_confidence: 11, daily_cap: -1 };
   const errs = validate({ ...cfg, review: { ...cfg.review, auto_approve: bad } });

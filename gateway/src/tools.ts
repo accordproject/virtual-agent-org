@@ -145,7 +145,7 @@ const HANDLERS: Record<ToolName, Handler> = {
     if (!(await ctx.db.setReviewOutcome(full, outcome, note))) {
       throw new ToolError(`${target} has no posted review`);
     }
-    // Decision 84: a revert or follow-up fix of a PR the gateway approved pauses approvals.
+    // Decision 85: a revert or follow-up fix of a PR the gateway approved pauses approvals.
     return `Recorded ${outcome} for ${target}.${await onRevertOutcome(ctx, full.toLowerCase(), outcome, note)}`;
   },
 
@@ -435,7 +435,7 @@ async function readAudit(ctx: Ctx, input: Input): Promise<string> {
       "dismissed_findings: Mira's review findings dismissed in this period, with the note saying why. Cite one by its id (F-<n>) in the text; it isn't an evidence id.",
       "gateway_errors: failures of the gateway itself (webhooks, schedules, sweeps, GitHub events, follow-ups, Telegram and Discord, tool handlers), oldest first and capped at 200; agent is set only when the failure was in that agent's session. gateway_error_counts gives the exact count per event_type. Cite one as audit:<id>.",
       "github_writes: every write to GitHub (C-7), oldest first and capped at 200: agent, session_id, task_id, the decision that authorised it or 'gateway-internal' with the reason, and args (repo, number, fields changed). flagged is set on a write with neither, such as an agent's own GitHub tool call; check those. github_write_counts gives exact counts per agent and authority. Cite one as audit:<id>.",
-      "auto_approve: the gateway's verdicts on approving maintainers' low-risk PRs (decision 84), one per review check: by mode (shadow records only), how many were eligible, the gates that failed most, real approvals and withdrawals. For eligible verdicts, eligible_went_wrong lists any later changes-requested review by someone other than the author (GitHub events are kept for a limited time) or a reverted or follow_up outcome; that is the go/no-go signal. paused says whether approvals are paused, and why.",
+      "auto_approve: the gateway's verdicts on approving maintainers' low-risk PRs (decision 85), one per review check: by mode (shadow records only), how many were eligible, the gates that failed most, real approvals and withdrawals. For eligible verdicts, eligible_went_wrong lists any later changes-requested review by someone other than the author (GitHub events are kept for a limited time) or a reverted or follow_up outcome; that is the go/no-go signal. paused says whether approvals are paused, and why.",
     ],
     agents,
     daily_spend: daily,
@@ -468,7 +468,7 @@ async function requestAction(ctx: Ctx, agent: string, sessionId: string, input: 
     throw new ToolError("Merge proposals come from the review check. Call request_review_check with your draft review instead.");
   }
   if (kind === "github.review") throw new ToolError("Reviews are posted with submit_review, from a review check.");
-  if (kind === "github.approve_pr") throw new ToolError("Only the gateway approves PRs, after a review check (decision 84). Don't request it.");
+  if (kind === "github.approve_pr") throw new ToolError("Only the gateway approves PRs, after a review check (decision 85). Don't request it.");
   // Rule 5: a member may ask, not instruct. Work a member set going never runs an auto
   // kind, and its cards say whose request it was.
   const member = await sessionMember(ctx, sessionId);
@@ -1113,7 +1113,7 @@ async function submitReview(ctx: Ctx, sessionId: string, input: Input): Promise<
     url: r.result.match(/https:\/\/\S+/)?.[0] ?? null,
     findings: findings.map(({ path, line, severity, area, summary }) => ({ path, line, severity, area, summary })),
   });
-  // Decision 84: the gateway decides, in code, whether to approve a maintainer's low-risk PR. Never throws.
+  // Decision 85: the gateway decides, in code, whether to approve a maintainer's low-risk PR. Never throws.
   await afterReview(ctx, { f, review, findings, assessment, sessionId });
   const next =
     verdict === "request_changes"

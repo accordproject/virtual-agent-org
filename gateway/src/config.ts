@@ -19,7 +19,7 @@ export interface ReviewConfig {
   tone: { first_time: string; maintainer: string; default: string };
   risk: { high_over_lines: number; high_paths: string[]; low_max_lines: number; low_paths: string[] };
   path_rules: { glob: string; note: string; repo?: string }[];
-  /** Approving maintainers' low-risk PRs (decision 84). Absent = off. */
+  /** Approving maintainers' low-risk PRs (decision 85). Absent = off. */
   auto_approve?: AutoApproveConfig;
 }
 

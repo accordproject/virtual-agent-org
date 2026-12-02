@@ -1,4 +1,4 @@
-// Approving maintainers' low-risk PRs (decision 84). After a review check posts its
+// Approving maintainers' low-risk PRs (decision 85). After a review check posts its
 // review, the gateway decides in plain code whether the PR qualifies, records the
 // verdict, and, only where the repo's mode is on, posts an approving review. It never
 // merges. New commits withdraw the approval; a revert or follow-up fix of an approved
@@ -92,12 +92,12 @@ async function approve(ctx: Ctx, verdictId: number, f: PrFacts, sessionId: strin
     kind: "github.approve_pr",
     target: f.target,
     summary: `Approve ${f.target}: a maintainer's low-risk change`,
-    rationale: `Every auto-approval gate passed at ${f.sha.slice(0, 7)} (decision 84).`,
+    rationale: `Every auto-approval gate passed at ${f.sha.slice(0, 7)} (decision 85).`,
     risk: "low",
     payload: { sha: f.sha, body: APPROVAL_BODY },
     session_id: sessionId,
   });
-  const r = await runAuto(ctx, d, "approved automatically after the gateway's checks (decision 84)");
+  const r = await runAuto(ctx, d, "approved automatically after the gateway's checks (decision 85)");
   if (!r.ok) return `approval failed: ${r.result}`;
   const reviewId = Number(r.result.match(/pullrequestreview-(\d+)/)?.[1]) || null;
   await ctx.db.setVerdictApproved(verdictId, d.id, reviewId);
@@ -198,7 +198,7 @@ export async function autoApproveCommand(ctx: Ctx, arg: string): Promise<string>
       const today = await ctx.db.approvalsToday();
       const repos = ctx.network.repos.map((r) => `- ${r}: ${autoApproveMode(cfg, r)}`);
       return [
-        `Automatic approvals (decision 84)${cfg ? "" : ": not configured, so off everywhere"}`,
+        `Automatic approvals (decision 85)${cfg ? "" : ": not configured, so off everywhere"}`,
         ...repos,
         paused ? `Paused: ${paused}` : "Not paused.",
         `Today (UTC): ${today} of ${cfg?.daily_cap ?? 0} approvals.`,

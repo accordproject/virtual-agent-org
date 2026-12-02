@@ -490,7 +490,7 @@ export function renderReview(sha: string, summary: string, findings: ReviewFindi
   return { verdict, body, comments };
 }
 
-// ---- approving maintainers' low-risk PRs (decision 84) -------------------------------
+// ---- approving maintainers' low-risk PRs (decision 85) -------------------------------
 
 /** The review check's own view of the change: an input to the gateway's decision, never the decision. */
 export interface Assessment {
@@ -524,7 +524,7 @@ const APPROVAL_CHECKS = ["maintainer approval"];
 export const isBotLogin = (login: string) => /\[bot\]$/i.test(login) || ["dependabot", "renovate", "github-actions"].includes(login.toLowerCase());
 
 /**
- * Whether the gateway may approve this PR (decision 84). Every gate is checked and
+ * Whether the gateway may approve this PR (decision 85). Every gate is checked and
  * every failure listed, so shadow verdicts show why PRs don't qualify. Pure: the caller
  * fetches the facts, labels, people and history.
  */

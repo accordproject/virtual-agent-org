@@ -221,7 +221,7 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
 - Typed findings and their outcomes live in the gateway's database, so the share of
   findings maintainers act on is computed, not estimated.
 
-**36. Who posts PR reviews** · RESOLVED (amended by 84): the gateway, as a second `auto` kind
+**36. Who posts PR reviews** · RESOLVED (amended by 85): the gateway, as a second `auto` kind
 
 - The review check submits its confirmed findings with `submit_review`, and the gateway
   posts them as one review that only comments: it never approves or requests changes.
@@ -1026,7 +1026,7 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
   to replace and how, once a day per agent and server, instead of once per error.
 - These are held in a new `gateway_state` table (migration 0016).
 
-**84. Approving maintainers' low-risk PRs** · RESOLVED (amends 36): shadow first
+**85. Approving maintainers' low-risk PRs** · RESOLVED (amends 36): shadow first
 
 - Every merge waits for the owner's card, and most of the wait is on small docs and test
   PRs from people who already maintain the repo. A new `auto` kind, `github.approve_pr`,
@@ -1065,15 +1065,18 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
   four weeks, none of which later went wrong. Widen a month later if nothing was
   reverted.
 - An approval only saves time where GitHub counts it. Every repo in scope requires an
-  approving review; apap also requires a code owner's and template-engine a review from
-  the maintainers team, which an App can't give. Tested on the sandbox repo on 2 December
-  2026, under a ruleset requiring one approval: the App's approval took a PR from
-  REVIEW_REQUIRED to APPROVED, so GitHub counts it. Each repo going `on` that requires a
-  code owner's review leaves docs and test files without an owner in CODEOWNERS, and
-  template-engine's required-reviewer rule is limited to code paths, so only those PRs
-  need just the one approval. Code changes still need a person. Not chosen: a machine-user maintainer
-  account (a TSC policy change, and a credential that can approve anything), or bypass
-  (decision 81).
+  approving review. Tested on the sandbox repo on 2 December 2026, under a ruleset
+  requiring one approval: the App's approval took a PR from REVIEW_REQUIRED to APPROVED,
+  so GitHub counts it. Code-owner review can't be given by an App, so the TSC's low-risk
+  changes policy leaves docs and tests without a code owner: `npm run codeowners` writes
+  the same block into each repo's CODEOWNERS, from `risk.low_paths` in
+  `config/review.yaml`, and keeps guidance, licence, CI, dependency, build and release
+  files with the default owners. Repos without a CODEOWNERS file (apap, template-engine,
+  techdocs, concerto-docs) need nothing; template-engine's rule requiring a review from
+  the maintainers team needs its file patterns limited to code. Not chosen: a
+  machine-user maintainer account (a TSC policy change, and a credential that can
+  approve anything); bypass (decision 81); or keeping the block in the organisation's
+  `.github` repo, since GitHub reads CODEOWNERS only from each repo itself.
 - Verdicts are in a new `auto_approve_verdicts` table (migration 0017); the pause is a
   `gateway_state` key.
 - Not chosen: GreenLight itself (built for a far larger project); a learned risk score

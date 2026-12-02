@@ -168,7 +168,7 @@ short: confirm each finding against the code at the head, drop what you can't co
 once. The gateway posts it as one comment-only review. If it reports nothing blocking,
 you may queue `request_action(kind="github.merge", payload={sha, merge_method:"squash"})`.
 
-Give `assessment` as `{safe_change, confidence, why}` (decision 84). Set `safe_change`
+Give `assessment` as `{safe_change, confidence, why}` (decision 85). Set `safe_change`
 true only if every change is docs or comments, added tests, formatting, typo fixes,
 removed dead code, added logging, or a refactor that changes no behaviour;
 `confidence` (1 to 10) is how sure you are of that, and `why` says why in at most 300

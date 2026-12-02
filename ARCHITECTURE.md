@@ -114,7 +114,7 @@ These action kinds run without the owner, each after the gateway's own checks:
 - `github.rerun_ci` (decision 63): Mira may re-run the failed jobs of a tracked PR's CI
   when she judges the failure flaky. The gateway allows it once per head, only for runs
   that failed at the PR's current head, and puts any she rates high risk to the owner.
-- `github.approve_pr` (decision 84): only the gateway creates it, after a review check,
+- `github.approve_pr` (decision 85): only the gateway creates it, after a review check,
   when a maintainer's low-risk PR passes every gate in `config/review.yaml`'s
   `auto_approve` and that repo's mode is `on`. It approves and never merges.
 
@@ -129,7 +129,7 @@ GitHub reports the PR blocked, the gateway tells the owner once per head, with t
 an approval on GitHub then leads to a merge proposal (decision 81).
 
 After the review check posts its review, the gateway decides in code whether to approve
-the PR itself (decision 84), borrowing two ideas: an AI reviewer approves only what the
+the PR itself (decision 85), borrowing two ideas: an AI reviewer approves only what the
 author could already merge, and a funnel of cheap checks comes before the model's view.
 The author must maintain the repo (`people.yaml`); the risk band must be low; its one
 `ai/kind` label must be docs, typo or test; the review must have nothing blocking or

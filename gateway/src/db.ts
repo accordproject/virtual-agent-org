@@ -1304,7 +1304,7 @@ export class Db {
     return { days, findings, reviews };
   }
 
-  // ---- approving maintainers' low-risk PRs (decision 84) --------------------
+  // ---- approving maintainers' low-risk PRs (decision 85) --------------------
 
   async addAutoApproveVerdict(v: { repo: string; number: number; sha: string; author: string | null; mode: string; eligible: boolean; reasons: string[]; confidence: number | null }): Promise<number> {
     const r = await this.db

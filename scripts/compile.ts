@@ -24,7 +24,7 @@ export function fullRepo(repo: string, org: string): string {
   return repo.includes("/") ? repo : `${org}/${repo}`;
 }
 
-/** Kinds the gateway runs without the owner, after its own checks (decisions 20, 36, 63, 78 and 84). */
+/** Kinds the gateway runs without the owner, after its own checks (decisions 20, 36, 63, 78 and 85). */
 export const AUTO_KINDS = ["github.approve_ci", "github.review", "github.rerun_ci", "github.first_response", "github.approve_pr"];
 /** What GitHub events may wake Mira for (decision 62). */
 export const GITHUB_WAKES = ["review", "merge", "first_response", "ci_failed", "ci_fix"] as const;
@@ -63,7 +63,7 @@ export function validateReview(r: ReviewYaml | undefined): string[] {
 
 export const AUTO_APPROVE_MODES = ["off", "shadow", "on"];
 
-/** review.yaml's auto_approve block (decision 84). It may be left out, which is off. */
+/** review.yaml's auto_approve block (decision 85). It may be left out, which is off. */
 export function validateAutoApprove(a: ReviewYaml["auto_approve"]): string[] {
   if (a === undefined) return [];
   const errs: string[] = [];

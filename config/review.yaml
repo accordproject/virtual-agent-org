@@ -64,7 +64,7 @@ path_rules:
   - glob: ".github/workflows/**"
     note: Workflow changes are security findings, at least should-fix.
 
-# Approving maintainers' low-risk PRs (decision 84). After the review check posts its
+# Approving maintainers' low-risk PRs (decision 85). After the review check posts its
 # review, the gateway works out whether the PR qualifies: the author maintains this repo
 # (people.yaml), the risk band is low, its one ai/kind:* label is in `kinds`, the review
 # has no blocking or should-fix finding and nothing in security or api_compat, the review

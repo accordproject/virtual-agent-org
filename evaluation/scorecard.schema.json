@@ -24,7 +24,7 @@
         "spend_usd_forecast_month": { "type": "number" },
         "auto_approve": {
           "type": "object",
-          "description": "Weekly only: read_audit's auto_approve, copied as it comes (decision 84): verdicts, eligible, ineligible_by_gate, approvals, withdrawn, the eligible verdicts that later went wrong, and whether approvals are paused"
+          "description": "Weekly only: read_audit's auto_approve, copied as it comes (decision 85): verdicts, eligible, ineligible_by_gate, approvals, withdrawn, the eligible verdicts that later went wrong, and whether approvals are paused"
         },
         "gateway_errors": {
           "type": "array",

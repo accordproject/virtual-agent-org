@@ -185,7 +185,7 @@ export class GitHub {
     });
   }
 
-  /** The gateway's one approving review (decision 84): a maintainer's low-risk PR, at the head it checked. Never merges. */
+  /** The gateway's one approving review (decision 85): a maintainer's low-risk PR, at the head it checked. Never merges. */
   approvePr(r: Required<RepoRef>, p: { commit_id: string; body: string }) {
     return this.call<{ id: number; html_url: string }>("POST", `/repos/${r.owner}/${r.repo}/pulls/${r.number}/reviews`, { commit_id: p.commit_id, body: p.body, event: "APPROVE" });
   }

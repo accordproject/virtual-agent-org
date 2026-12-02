@@ -701,7 +701,7 @@ describe("labelling PRs (decision 41)", () => {
   });
 });
 
-describe("approving maintainers' low-risk PRs (decision 84)", () => {
+describe("approving maintainers' low-risk PRs (decision 85)", () => {
   const T = "accordproject/concerto#12";
   const REF = { owner: "accordproject", repo: "concerto", number: 12 };
   const AA = { mode: "shadow" as const, repos: {}, kinds: ["docs", "typo", "test"], min_confidence: 8, daily_cap: 3 };

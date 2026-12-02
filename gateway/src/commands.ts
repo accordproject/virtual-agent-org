@@ -222,7 +222,7 @@ async function handleMessage(ctx: Ctx, m: TgMessage) {
         return;
       }
       case "/autoapprove":
-        // Owner only (decision 84): on lifts a pause, off pauses, status reports. Modes change only by a config PR.
+        // Owner only (decision 85): on lifts a pause, off pauses, status reports. Modes change only by a config PR.
         if (!can("control")) return;
         await reply(await autoApproveCommand(ctx, agentArg));
         return;

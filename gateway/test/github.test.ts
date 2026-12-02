@@ -988,7 +988,7 @@ describe("first responses (decision 78)", () => {
   });
 });
 
-describe("withdrawing the gateway's approval (decision 84)", () => {
+describe("withdrawing the gateway's approval (decision 85)", () => {
   /** An approval the gateway posted at OLD, as GitHub review 9001. */
   async function approvedAt(ctx: Ctx, sha = OLD) {
     const id = await ctx.db.addAutoApproveVerdict({ repo: "accordproject/concerto", number: 12, sha, author: "samlee", mode: "on", eligible: true, reasons: [], confidence: 9 });

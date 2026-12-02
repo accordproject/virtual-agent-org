@@ -1,4 +1,4 @@
--- Approving maintainers' low-risk PRs (decision 84).
+-- Approving maintainers' low-risk PRs (decision 85).
 --
 -- One verdict per review check: whether the PR qualified, every gate it failed, and
 -- whether a real approval was posted. Shadow verdicts are recorded the same way, so the

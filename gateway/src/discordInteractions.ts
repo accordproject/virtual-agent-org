@@ -3,7 +3,7 @@
 // Anyone in people.yaml: /ada, /ask, /status, /queue (ask-only).
 // The owner (OWNER_DISCORD_ID secret): also instructs Ada, approves low- and
 // medium-risk decisions from DM buttons, can /pause and /stop agents, and can turn
-// automatic PR approvals on, off or report them with /autoapprove (decision 84).
+// automatic PR approvals on, off or report them with /autoapprove (decision 85).
 // Telegram only: high-risk decisions, paused tool calls, /resume, /revoke.
 //
 // Replies: Discord never tells a bot about plain replies, so every agent message
@@ -137,7 +137,7 @@ async function command(ctx: Ctx, i: Interaction, userId: string, owner: boolean,
     }
 
     case "autoapprove": {
-      // Owner only (decision 84), as on Telegram.
+      // Owner only (decision 85), as on Telegram.
       if (!owner) return reply("Only the owner can change automatic approvals.");
       const arg = opt(i, "action").toLowerCase() || "status";
       run(async () => {

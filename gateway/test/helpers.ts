@@ -236,7 +236,7 @@ export function fakeGitHub(pr: Partial<FakePr> = {}) {
       posted.push(review);
       return { html_url: `https://github.com/accordproject/concerto/pull/12#pullrequestreview-${posted.length}` };
     },
-    /** Approving reviews the gateway posted (decision 84), and the ones it dismissed. */
+    /** Approving reviews the gateway posted (decision 85), and the ones it dismissed. */
     approvals: [] as { commit_id: string; body: string }[],
     approvePr: async (_r: unknown, a: { commit_id: string; body: string }) => {
       gh.approvals.push(a);

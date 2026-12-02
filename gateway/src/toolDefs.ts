@@ -384,7 +384,7 @@ export const TOOLS = {
         assessment: {
           type: "object",
           description:
-            "Not posted. Your view of the change, one input to the gateway's own decision (decision 84). safe_change is true only if every " +
+            "Not posted. Your view of the change, one input to the gateway's own decision (decision 85). safe_change is true only if every " +
             "change is docs or comments, added tests, formatting, typo fixes, removed dead code, added logging, or a refactor that changes no behaviour.",
           properties: {
             safe_change: { type: "boolean", description: "Every change is one of the safe kinds above" },

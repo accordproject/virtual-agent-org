@@ -126,7 +126,7 @@ week, then:
    total from `gateway_error_counts`: `gateway_errors` stops at 200 rows, so it can
    undercount. Leave the list out when there were none.
 4. **Automatic approvals**, under `network.auto_approve`: copy `read_audit`'s
-   `auto_approve` as it comes (decision 84).
+   `auto_approve` as it comes (decision 85).
 5. In the scorecard's text for Ada, list each change result in one line, and say when
    a result overlaps another change to the same agent, since their figures are
    shared. Then list each gateway error group in one line, most frequent first, and

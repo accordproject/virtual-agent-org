@@ -614,13 +614,13 @@ const githubReview: ActionSpec = {
   },
 };
 
-/** The label on a PR the gateway approved (decision 84). It replaces the review's ai/decision label. */
+/** The label on a PR the gateway approved (decision 85). It replaces the review's ai/decision label. */
 export const AUTO_APPROVED_LABEL = "ai/decision:auto-approved";
 
 const githubApprovePr: ActionSpec = {
   executor: "github",
   validate(ctx, target, payload) {
-    // Built by the gateway after a review check (decision 84), never by an agent; checked all the same.
+    // Built by the gateway after a review check (decision 85), never by an agent; checked all the same.
     const f = new Fields(payload);
     const ref = repoTarget(ctx, target, f.problems, "required");
     const sha = f.sha("sha");
