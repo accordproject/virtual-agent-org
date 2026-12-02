@@ -714,6 +714,40 @@ export class Db {
     return row?.n ?? 0;
   }
 
+  // ---- gateway state (decision 83) ----------------------------------------
+
+  async getState<T>(key: string): Promise<{ value: T; updated_at: string } | null> {
+    const row = await this.db.prepare("SELECT value, updated_at FROM gateway_state WHERE key = ?").bind(key).first<{ value: string; updated_at: string }>();
+    return row ? { value: JSON.parse(row.value) as T, updated_at: row.updated_at } : null;
+  }
+
+  /** Sets a key only if it isn't set. Returns true if this call set it. */
+  async setStateOnce(key: string, value: unknown): Promise<boolean> {
+    const r = await this.db.prepare("INSERT OR IGNORE INTO gateway_state (key, value) VALUES (?, ?)").bind(key, JSON.stringify(value)).run();
+    return (r.meta?.changes ?? 0) > 0;
+  }
+
+  async setState(key: string, value: unknown) {
+    await this.db
+      .prepare("INSERT OR REPLACE INTO gateway_state (key, value, updated_at) VALUES (?, ?, datetime('now'))")
+      .bind(key, JSON.stringify(value))
+      .run();
+  }
+
+  async deleteState(key: string) {
+    await this.db.prepare("DELETE FROM gateway_state WHERE key = ?").bind(key).run();
+  }
+
+  /** Keys starting with `prefix` (a range on the primary key, not LIKE), oldest first. */
+  async statesWithPrefix<T>(prefix: string, limit = 50): Promise<{ key: string; value: T; updated_at: string }[]> {
+    const end = prefix.slice(0, -1) + String.fromCharCode(prefix.charCodeAt(prefix.length - 1) + 1);
+    const { results } = await this.db
+      .prepare("SELECT key, value, updated_at FROM gateway_state WHERE key >= ? AND key < ? ORDER BY key LIMIT ?")
+      .bind(prefix, end, limit)
+      .all<{ key: string; value: string; updated_at: string }>();
+    return results.map((r) => ({ ...r, value: JSON.parse(r.value) as T }));
+  }
+
   // ---- events: idempotency ------------------------------------------------
 
   /** Returns true the first time an event id is claimed. */

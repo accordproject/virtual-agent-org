@@ -998,3 +998,30 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
   started. The cancelling workflow holds no deploy secrets.
 - Not chosen: `cancel-in-progress`, which would also cancel a deploy half-way; deploys
   running side by side, which could create Managed Agents resources twice.
+
+**83. Refused credentials are reported once, and missed runs start late** · DEFAULT
+
+- From 30 November to 2 December 2026 the Anthropic API refused the gateway's key.
+  The gateway logged about 23,000 sweep errors but told no one. Seven gateway schedule
+  runs (Mira's triage and review, Ada's weekly update) and four of Mira's extra triage
+  passes never started, and four scheduled deployment runs went unanswered, since the
+  gateway couldn't read their sessions and never recorded them. Separately, the GitHub
+  MCP server began refusing Mira's token, and each session's error sent the owner the
+  same message.
+- A 401 from Managed Agents sets a flag and tells the owner once, with the command that
+  replaces the key. While it is set, the sweep and Mira's extra triage passes don't run.
+  Gateway schedules that come due are held, and each cron run makes one cheap read
+  (`GET /agents/{id}`) to learn whether the key works again. When it does, the owner is
+  told, along with the runs that will start. The sweep also stops at the first refused key.
+- A gateway schedule run that is held, or fails for any reason other than a paused or
+  stopped agent, is kept as missed. The newest missed run of each schedule starts once,
+  told that it is late, if it is under 24 hours old; an on-time run supersedes it. Older
+  ones are dropped with an audit row. Not chosen: re-running every missed time, which
+  would run a daily pass twice to cover one gap.
+- Triage passes release their times when the key is refused, so the next pass looks back
+  over them, as it does when the gateway is down.
+- A session whose webhook fails before the gateway has recorded it is kept, and the
+  sweep processes it, for up to two days. After that its output is out of date.
+- An MCP server refusing the credential in an agent's vault tells the owner which token
+  to replace and how, once a day per agent and server, instead of once per error.
+- These are held in a new `gateway_state` table (migration 0016).

@@ -6,6 +6,7 @@ import { defaultModel, postDecision, replyToOrigin } from "./agents";
 import { agentByManagedId } from "./config";
 import { cap, outOfSubrequests, type Ctx } from "./context";
 import { wakeAda } from "./followUp";
+import { noteAuthFailure } from "./health";
 import { mcpGithubWrite, recordGithubWrite, standingReason } from "./githubWrites";
 import { costCents, messageText, sessionAgentId, sessionModel, sessionTokens, type SessionEvent } from "./managed";
 import { ToolDenied, ToolError, handleTool } from "./tools";
@@ -235,6 +236,16 @@ async function handleEvent(
 
     case "session.error": {
       await ctx.db.audit({ agent, session_id: sessionId, event_id: e.id, event_type: e.type, detail: e });
+      const error = (e.error ?? {}) as { type?: string; mcp_server_name?: string };
+      if (error.type === "mcp_authentication_failed_error") {
+        // Every session hits it until the credential is replaced: tell Matt once a day per agent and server (decision 83).
+        const server = error.mcp_server_name ?? "MCP";
+        const day = new Date().toISOString().slice(0, 10);
+        if (await ctx.db.claimEvent(`alert:mcp-auth:${agent}:${server}:${day}`)) {
+          await ctx.tg.send(ctx.ownerChatId, mcpAuthMessage(agent, server));
+        }
+        return;
+      }
       await ctx.tg.send(ctx.ownerChatId, `${cap(agent)} session error (${sessionId}). See audit log.`);
       return;
     }
@@ -247,19 +258,68 @@ async function handleEvent(
   }
 }
 
+/** What Matt is told when an MCP server refuses the credential in an agent's vault. */
+export function mcpAuthMessage(agent: string, server: string): string {
+  const env = `${agent.toUpperCase()}_${server.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_TOKEN`;
+  return [
+    `${cap(agent)}'s ${server} credential was refused by the ${server} MCP server, so ${cap(agent)} is working without its ${server} tools.`,
+    `Issue a new token, then run: ${env}=… npm run deploy:agents -- --rotate-credentials`,
+    `and update ${env} in the repo's production environment.`,
+  ].join("\n");
+}
+
 /** Sessions the sweeper processes per run, so a backlog can't exhaust the Worker's subrequests. */
 export const SWEEP_LIMIT = 40;
 
-/** Safety net for missed webhooks: re-process sessions that are not finished, least recently updated first. */
-export async function sweep(ctx: Ctx, limit = SWEEP_LIMIT) {
-  const rows = await ctx.db.sweepableSessions(limit);
+/** How long the sweep keeps trying a session whose webhook failed before the gateway recorded it (decision 83). */
+export const ORPHAN_DAYS = 2;
+
+/**
+ * A webhook for a session failed. If the gateway has no row for it (a scheduled
+ * deployment's run, say), the sweep would never see it, so it is kept for the sweep.
+ * Never throws.
+ */
+export async function sessionWebhookFailed(ctx: Ctx, sessionId: string, err: unknown) {
+  try {
+    await noteAuthFailure(ctx, err, "webhook");
+    if (!(await ctx.db.getSession(sessionId))) await ctx.db.setStateOnce(`orphan:${sessionId}`, {});
+  } catch {
+    // The webhook's own audit row still records the failure.
+  }
+}
+
+/**
+ * Safety net for missed webhooks: processes sessions kept from failed webhooks, then
+ * re-processes sessions that are not finished, least recently updated first. Stops at
+ * the first refused key or exhausted subrequest allowance: the rest would fail the same way.
+ */
+export async function sweep(ctx: Ctx, limit = SWEEP_LIMIT, now = new Date()) {
+  let left = limit;
+  for (const o of await ctx.db.statesWithPrefix<Record<string, never>>("orphan:", limit)) {
+    const id = o.key.slice("orphan:".length);
+    if (now.getTime() - Date.parse(`${o.updated_at.replace(" ", "T")}Z`) > ORPHAN_DAYS * 86_400_000) {
+      await ctx.db.deleteState(o.key);
+      await ctx.db.audit({ session_id: id, event_type: "gateway.orphan_dropped", detail: { since: o.updated_at } });
+      continue;
+    }
+    left--;
+    try {
+      await processSession(ctx, id);
+      await ctx.db.deleteState(o.key);
+      await ctx.db.audit({ session_id: id, event_type: "gateway.orphan_recovered", detail: { since: o.updated_at } });
+    } catch (err) {
+      await ctx.db.audit({ session_id: id, event_type: "gateway.sweep_error", detail: String(err) });
+      if ((await noteAuthFailure(ctx, err, "sweep", now)) || outOfSubrequests(err)) return;
+    }
+  }
+  if (left <= 0) return;
+  const rows = await ctx.db.sweepableSessions(left);
   for (const r of rows) {
     try {
       await processSession(ctx, r.id);
     } catch (err) {
       await ctx.db.audit({ agent: r.agent, session_id: r.id, event_type: "gateway.sweep_error", detail: String(err) });
-      // The rest would fail the same way; the next run picks them up.
-      if (outOfSubrequests(err)) break;
+      if ((await noteAuthFailure(ctx, err, "sweep", now)) || outOfSubrequests(err)) break;
     }
   }
 }

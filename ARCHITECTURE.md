@@ -241,6 +241,14 @@ public action without a decision id.
   and fixes it in his sandbox and requests `github.fix_pr`. After the owner approves,
   the gateway opens a PR into the PR's branch, or for a fork posts the files as a
   comment for the author to apply.
+- **Refused credentials** (decision 83): if the Anthropic API refuses the gateway's
+  key, the gateway tells the owner once, stops calling the API, and checks with one
+  cheap call each cron run until it works. Gateway schedules that come due meanwhile,
+  or fail for any other reason, are held; the newest of each starts once, marked late,
+  if it is under 24 hours old. A session whose webhook failed before the gateway
+  recorded it (a scheduled deployment's run) is kept for the sweep for two days. When
+  an MCP server refuses the credential in an agent's vault, the owner is told how to
+  replace it, once a day per agent and server.
 - **Memory:** each agent keeps `/notes/working.md` in its own memory store; sessions
   start fresh and read their notes first.
 

@@ -9,6 +9,8 @@ import type { Env } from "../src/env";
 import { executeDecision } from "../src/executors";
 import { GitHub } from "../src/github";
 import { decisionButtons, decisionCard } from "../src/format";
+import { apiDown } from "../src/health";
+import { ManagedAgentsError } from "../src/managed";
 import {
   activityLine,
   applyEvent,
@@ -893,6 +895,24 @@ describe("Mira's extra triage passes (decision 65)", () => {
     expect(await audits(ctx, "gateway.triage_skipped")).toEqual([
       { slot: "13:00", since: "08:00", errors: ["accordproject/concerto: GitHub GET /issues: 502", "accordproject/apap: GitHub GET /issues: 502"] },
     ]);
+  });
+
+  it("releases its times when the API refuses the gateway's key, so the next pass covers them (decision 83)", async () => {
+    const gh = fakeGitHub();
+    gh.opened["accordproject/concerto"] = [{ number: 41, pr: true }];
+    const { ctx, fakes } = triage(gh);
+    const createSession = ctx.managed.createSession;
+    ctx.managed.createSession = async () => {
+      throw new ManagedAgentsError(401, '{"error":{"type":"authentication_error","message":"invalid x-api-key"}}', "/sessions");
+    };
+    await triageCheck(ctx, WINTER_1305);
+    expect(await apiDown(ctx)).toBe(true);
+    expect(fakes.sent.filter((m) => /refusing the gateway's key/.test(m.text))).toHaveLength(1);
+
+    ctx.managed.createSession = createSession;
+    await triageCheck(ctx, new Date("2026-11-11T18:00:00Z"));
+    expect(gh.openedCalls.at(-1)?.since).toBe("2026-11-11T08:00:00.000Z");
+    expect(sessions(fakes)).toHaveLength(1);
   });
 
   it("names a paused Mira when there is work", async () => {

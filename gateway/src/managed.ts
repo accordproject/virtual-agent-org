@@ -174,6 +174,10 @@ export class ManagedClient {
 
   // ---- Agents, environments, vaults, memory (used by scripts/deploy.ts) ----
 
+  /** One cheap authenticated read: the gateway uses it to learn whether its key works again (decision 83). */
+  retrieveAgent(id: string): Promise<{ id: string }> {
+    return this.req("GET", `/agents/${id}`);
+  }
   createAgent(body: unknown): Promise<{ id: string; version: number }> {
     return this.req("POST", "/agents", body);
   }

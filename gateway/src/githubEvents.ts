@@ -9,6 +9,7 @@ import { AgentUnavailable, refreshDecisionCard, startSession, taskModel } from "
 import { outOfSubrequests, type Ctx } from "./context";
 import { AFTER_RERUN, type GitHubEvent, type Wake } from "./db";
 import { parseTarget, type RepoRef } from "./github";
+import { noteAuthFailure } from "./health";
 import { FIRST_TIME, checklist, failed, mergeChecks, prFacts, type PrFacts } from "./review";
 
 /** Decision kinds about one PR or issue that closing it makes pointless. */
@@ -560,8 +561,12 @@ export async function triageCheck(ctx: Ctx, now = new Date()) {
   const { date, minutes } = localClock(ctx.network.timezone, now);
   const due = cfg.times.filter((t) => minutesOf(t) <= minutes);
   let since: string | null = null;
+  const claimed: string[] = [];
   for (let i = 0; i < due.length; i++) {
-    if (await ctx.db.claimEvent(`triage-check:${date}:${due[i]}`)) since ??= i ? due[i - 1] : cfg.after;
+    if (await ctx.db.claimEvent(`triage-check:${date}:${due[i]}`)) {
+      since ??= i ? due[i - 1] : cfg.after;
+      claimed.push(due[i]);
+    }
   }
   if (!since) return;
   const slot = due[due.length - 1];
@@ -589,5 +594,9 @@ export async function triageCheck(ctx: Ctx, now = new Date()) {
   } catch (err) {
     const why = err instanceof AgentUnavailable ? err.message : `error: ${err instanceof Error ? err.message : String(err)}`;
     await ctx.db.audit({ agent: "mira", event_type: "gateway.triage_error", detail: { slot, since, why } }).catch(() => undefined);
+    // Decision 80: a refused key holds later passes; this one's times are released, so the next pass covers them.
+    if (await noteAuthFailure(ctx, err, "triage", now)) {
+      for (const t of claimed) await ctx.db.releaseEvent(`triage-check:${date}:${t}`).catch(() => undefined);
+    }
   }
 }
