@@ -368,6 +368,7 @@ export function makeTestCtx(overrides: Partial<Ctx> = {}): { ctx: Ctx; fakes: Fa
     pauseDeployment: record("pauseDeployment"),
     unpauseDeployment: record("unpauseDeployment"),
     archiveVault: record("archiveVault"),
+    retrieveAgent: record("retrieveAgent"),
   } as unknown as ManagedClient;
 
   const env = { OWNER_TELEGRAM_ID: "42", TSC_TELEGRAM_IDS: "77" } as Env;

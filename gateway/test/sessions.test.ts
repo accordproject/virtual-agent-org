@@ -5,8 +5,10 @@ import { syncPrHistory } from "../src/community";
 import { Db } from "../src/db";
 import { dailyCheck, dispatchWakes, triageCheck } from "../src/githubEvents";
 import { cronMatches, localTime, parseCron } from "../src/cron";
-import { CATCH_UP_MINUTES, runSchedules } from "../src/schedules";
-import { housekeeping, processSession, sweep } from "../src/sessions";
+import { apiAvailable, apiDown } from "../src/health";
+import { ManagedAgentsError } from "../src/managed";
+import { CATCH_UP_MINUTES, MISSED_MAX_HOURS, latePrompt, runSchedules } from "../src/schedules";
+import { ORPHAN_DAYS, housekeeping, mcpAuthMessage, processSession, sessionWebhookFailed, sweep } from "../src/sessions";
 import { DEPLOYED, NETWORK, fakeGitHub, makeTestCtx, memoryD1 } from "./helpers";
 
 describe("session processing", () => {
@@ -646,5 +648,145 @@ describe("schedules the gateway runs (decision 67)", () => {
     await runSchedules(ctx, new Date("2026-11-11T08:01:00Z"));
     expect(sessions(fakes)).toEqual([]);
     expect((await audits(ctx, "gateway.schedule_skipped"))[0]).toMatchObject({ schedule: "mira-triage", at: "2026-11-11T08:00", why: expect.stringMatching(/paused/i) });
+  });
+});
+
+describe("when a credential is refused (decision 83)", () => {
+  const TRIAGE = { name: "mira-triage", agent: "mira", cron: "0 8 * * *", task: "triage", prompt: "Triage pass.", budget_cents: 100 };
+  const refused = () => new ManagedAgentsError(401, '{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}', "/sessions");
+  const ctxWith = () => makeTestCtx({ network: { ...NETWORK, gateway_schedules: [TRIAGE] } });
+  const sessions = (fakes: { calls: { method: string; args: any[] }[] }) => fakes.calls.filter((c) => c.method === "createSession").map((c) => c.args[0]);
+  const audits = async (ctx: any, type: string) =>
+    (await ctx.db.db.prepare("SELECT detail FROM audit WHERE event_type = ? ORDER BY id").bind(type).all()).results.map((r: any) => JSON.parse(r.detail));
+  const alerts = (fakes: { sent: { text: string }[] }, re: RegExp) => fakes.sent.filter((m) => re.test(m.text));
+  /** Makes every call to `method` on the fake client fail with a refused key until the returned function is called. */
+  const refuse = (ctx: any, method: string) => {
+    const real = ctx.managed[method];
+    ctx.managed[method] = async () => {
+      throw refused();
+    };
+    return () => (ctx.managed[method] = real);
+  };
+
+  it("tells Matt once, holds the runs that come due, and starts the newest once the key works", async () => {
+    const { ctx, fakes } = ctxWith();
+    const restore = refuse(ctx, "createSession");
+    await runSchedules(ctx, new Date("2026-11-11T08:01:00Z"));
+    expect(await apiDown(ctx)).toBe(true);
+    expect(alerts(fakes, /refusing the gateway's key/)).toHaveLength(1);
+    expect((await audits(ctx, "gateway.schedule_skipped"))[0]).toMatchObject({ schedule: "mira-triage", at: "2026-11-11T08:00", will_retry: true });
+
+    // While the key is refused: the probe fails, so nothing calls the API, and the next day's run is held too.
+    const restoreProbe = refuse(ctx, "retrieveAgent");
+    expect(await apiAvailable(ctx)).toBe(false);
+    await runSchedules(ctx, new Date("2026-11-12T08:01:00Z"), true);
+    expect(alerts(fakes, /refusing the gateway's key/)).toHaveLength(1);
+    expect((await audits(ctx, "gateway.schedule_skipped"))[1]).toMatchObject({ at: "2026-11-12T08:00", why: expect.stringMatching(/held/) });
+
+    restore();
+    restoreProbe();
+    expect(await apiAvailable(ctx)).toBe(true);
+    expect(await apiDown(ctx)).toBe(false);
+    expect(alerts(fakes, /accepts the gateway's key again/)[0].text).toContain("mira-triage (2026-11-12 08:00)");
+
+    // One late run for the two missed, told it is late; then nothing more.
+    await runSchedules(ctx, new Date());
+    await runSchedules(ctx, new Date());
+    const started = sessions(fakes);
+    expect(started).toHaveLength(1);
+    expect(started[0]).toMatchObject({ text: latePrompt("2026-11-12T08:00", "Triage pass."), model: { id: "claude-haiku-5-5" } });
+    expect(await audits(ctx, "gateway.schedule_caught_up")).toEqual([{ schedule: "mira-triage", at: "2026-11-12T08:00", task: "triage" }]);
+  });
+
+  it("drops a missed run that is too old, and lets an on-time run supersede one", async () => {
+    const old = ctxWith();
+    await runSchedules(old.ctx, new Date("2026-11-11T08:01:00Z"), true);
+    await runSchedules(old.ctx, new Date(Date.now() + (MISSED_MAX_HOURS + 1) * 3_600_000));
+    expect(sessions(old.fakes)).toEqual([]);
+    expect((await audits(old.ctx, "gateway.schedule_missed"))[0]).toMatchObject({ schedule: "mira-triage", dropped: "too old" });
+
+    const { ctx, fakes } = ctxWith();
+    await runSchedules(ctx, new Date("2026-11-11T08:01:00Z"), true);
+    await ctx.db.deleteState("missed:mira-triage");
+    await ctx.db.setState("missed:mira-triage", { at: "2026-11-11T08:00", why: "x" });
+    // The on-time run starts, and clears the missed one before the next tick could start it again.
+    const realStart = ctx.managed.createSession;
+    let calls = 0;
+    ctx.managed.createSession = async (p: any) => {
+      calls++;
+      if (calls === 1) throw new Error("Managed Agents 500 on /sessions: overloaded");
+      return realStart(p);
+    };
+    await runSchedules(ctx, new Date("2026-11-12T08:01:00Z"));
+    expect(calls).toBe(2);
+    expect(await ctx.db.getState("missed:mira-triage")).toBeNull();
+    expect(await apiDown(ctx)).toBe(false);
+    expect(sessions(fakes)).toHaveLength(1);
+  });
+
+  it("keeps a run that failed for another reason, and starts it on the next tick without an alert", async () => {
+    const { ctx, fakes } = ctxWith();
+    const realStart = ctx.managed.createSession;
+    ctx.managed.createSession = async () => {
+      throw new Error("Managed Agents 500 on /sessions: overloaded");
+    };
+    await runSchedules(ctx, new Date("2026-11-11T08:01:00Z"));
+    expect(await apiDown(ctx)).toBe(false);
+    expect(fakes.sent).toEqual([]);
+    ctx.managed.createSession = realStart;
+    await runSchedules(ctx, new Date("2026-11-11T08:06:00Z"));
+    expect(sessions(fakes)).toHaveLength(1);
+    expect(sessions(fakes)[0].text).toBe(latePrompt("2026-11-11T08:00", "Triage pass."));
+  });
+
+  it("stops the sweep at the first refused key", async () => {
+    const { ctx, fakes } = makeTestCtx();
+    for (const id of ["sesn_a", "sesn_b", "sesn_c"]) await ctx.db.upsertSession({ id, agent: "mira", origin: "task", status: "running" });
+    refuse(ctx, "retrieveSession");
+    await sweep(ctx);
+    expect(await audits(ctx, "gateway.sweep_error")).toHaveLength(1);
+    expect(alerts(fakes, /refusing the gateway's key/)).toHaveLength(1);
+  });
+
+  it("keeps a session whose webhook failed before it was recorded, and the sweep picks it up", async () => {
+    const { ctx, fakes } = makeTestCtx();
+    const restore = refuse(ctx, "retrieveSession");
+    await sessionWebhookFailed(ctx, "sesn_dep", refused());
+    // A recorded session isn't kept: the sweep already looks at it.
+    await ctx.db.upsertSession({ id: "sesn_known", agent: "mira", origin: "task", status: "running" });
+    await sessionWebhookFailed(ctx, "sesn_known", new Error("boom"));
+    expect((await ctx.db.statesWithPrefix("orphan:")).map((o) => o.key)).toEqual(["orphan:sesn_dep"]);
+    await sweep(ctx);
+    expect(await ctx.db.getSession("sesn_dep")).toBeNull();
+
+    restore();
+    fakes.sessions.sesn_dep = { id: "sesn_dep", status: "idle", agent: { id: "agent_otto" }, stop_reason: { type: "requires_action" } };
+    fakes.events.sesn_dep = [{ id: "d1", type: "agent.custom_tool_use", name: "report_status", input: { done: ["scorecard"], doing: [], blocked: [] } }];
+    await sweep(ctx);
+    expect(await ctx.db.getSession("sesn_dep")).toMatchObject({ agent: "otto", origin: "deployment" });
+    expect(fakes.calls.filter((c) => c.method === "sendToolResult")).toHaveLength(1);
+    expect(await ctx.db.statesWithPrefix("orphan:")).toEqual([]);
+
+    // One the sweep couldn't reach for ORPHAN_DAYS is dropped.
+    await sessionWebhookFailed(ctx, "sesn_gone", new Error("boom"));
+    await sweep(ctx, undefined, new Date(Date.now() + (ORPHAN_DAYS + 1) * 86_400_000));
+    expect(await ctx.db.statesWithPrefix("orphan:")).toEqual([]);
+    expect(await audits(ctx, "gateway.orphan_dropped")).toHaveLength(1);
+  });
+
+  it("tells Matt how to replace a refused MCP credential once a day, not on every error", async () => {
+    const { ctx, fakes } = makeTestCtx();
+    await ctx.db.upsertSession({ id: "sesn_m", agent: "mira", origin: "task", status: "running" });
+    fakes.sessions.sesn_m = { id: "sesn_m", status: "running", agent: { id: "agent_mira" } };
+    const error = (id: string) => ({
+      id,
+      type: "session.error",
+      error: { type: "mcp_authentication_failed_error", mcp_server_name: "github", message: "server rejected the static bearer token", retry_status: { type: "retrying" } },
+    });
+    fakes.events.sesn_m = [error("x1"), error("x2"), { id: "x3", type: "session.error", error: { type: "something_else" } }];
+    await processSession(ctx, "sesn_m");
+    expect(alerts(fakes, /credential was refused/)).toEqual([{ chatId: 42, text: mcpAuthMessage("mira", "github"), opts: undefined }]);
+    expect(mcpAuthMessage("mira", "github")).toContain("MIRA_GITHUB_TOKEN=… npm run deploy:agents -- --rotate-credentials");
+    expect(alerts(fakes, /session error/)).toHaveLength(1);
   });
 });

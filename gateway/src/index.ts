@@ -6,9 +6,10 @@ import { handleInteraction, type Interaction } from "./discordInteractions";
 import { CRONS, makeCtx } from "./context";
 import { Db } from "./db";
 import { checkEnv, type Env } from "./env";
+import { apiAvailable, apiDown } from "./health";
 import { runSchedules } from "./schedules";
 import { applyEvent, dailyCheck, dispatchWakes, normalise, triageCheck } from "./githubEvents";
-import { housekeeping, processSession, sweep } from "./sessions";
+import { housekeeping, processSession, sessionWebhookFailed, sweep } from "./sessions";
 import type { TgUpdate } from "./telegram";
 import { timingSafeEqual, verifyGitHub, verifyWebhook } from "./webhookVerify";
 
@@ -73,7 +74,11 @@ export default {
             await ctx.tg.send(ctx.ownerChatId, `Scheduled run problem: ${type} (${objectId}). Check the Console.`);
           }
           await ctx.db.audit({ event_type: `webhook.${type}`, detail: { id: objectId } });
-        })().catch((e) => ctx.db.audit({ event_type: "gateway.webhook_error", detail: String(e) })),
+        })().catch(async (e) => {
+          await ctx.db.audit({ event_type: "gateway.webhook_error", detail: String(e) });
+          // Decision 80: a session the gateway hasn't recorded is kept for the sweep.
+          if (type.startsWith("session.") && objectId) await sessionWebhookFailed(ctx, objectId, e);
+        }),
       );
       return new Response("ok");
     }
@@ -117,13 +122,17 @@ export default {
         if (part !== "github") {
           await housekeeping(ctx).catch((e) => ctx.db.audit({ event_type: "gateway.housekeeping_error", detail: String(e) }));
           await tickChanges(ctx);
-          await sweep(ctx);
+          // Decision 80: while the API refuses the gateway's key, nothing that calls it runs,
+          // and schedules are held to start once it works.
+          const up = await apiAvailable(ctx).catch(() => true);
+          if (up) await sweep(ctx);
           // Schedules that name a task run here, not as Managed Agents deployments (decision 67).
-          await runSchedules(ctx);
+          await runSchedules(ctx, new Date(), !up);
         }
         if (part !== "main") {
           // Polls GitHub itself, so it runs whether or not the webhook is set up (decision 65).
-          await triageCheck(ctx);
+          // Held while the API refuses the key: its times stay unclaimed, so the next pass looks back to them.
+          if (!(await apiDown(ctx).catch(() => false))) await triageCheck(ctx);
           // Decision 62 is opt-in: without the webhook secret the gateway neither polls GitHub nor wakes anyone.
           if (env.GITHUB_WEBHOOK_SECRET) {
             await dailyCheck(ctx).catch((e) => ctx.db.audit({ event_type: "gateway.github_daily_check_error", detail: String(e) }));
