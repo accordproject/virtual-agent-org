@@ -216,7 +216,11 @@ export const TOOLS = {
       type: "object",
       properties: {
         text: str("Message text, plain text, under 3500 characters. Leave it out in a conversation with Matt."),
-        decision_ids: strList(`Open decisions whose cards to re-send after the text, oldest first, e.g. ["D-117", "D-118"]; at most ${MAX_RESENT_CARDS}`),
+        decision_ids: strList(
+          `Open decisions whose cards to re-send after the text, oldest first, e.g. ["D-117", "D-118"]; at most ${MAX_RESENT_CARDS}. ` +
+            "Only ids whose status is open at the moment of the call. Check them with get_decisions or list_decisions(status='open') in the same session first; " +
+            "a decision approved or executed since you last looked can't be re-sent.",
+        ),
         document: {
           type: "object",
           description: `A Markdown file sent to Matt's Discord DMs, for the weekly update only. Allowed in a conversation too.`,
