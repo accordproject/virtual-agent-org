@@ -86,12 +86,19 @@ export class Telegram {
 }
 
 export function splitText(text: string, limit = LIMIT): string[] {
+  if (!Number.isInteger(limit) || limit < 1) throw new RangeError("The split limit must be a positive integer");
   if (text.length <= limit) return [text];
   const out: string[] = [];
   let rest = text;
   while (rest.length > limit) {
     let cut = rest.lastIndexOf("\n", limit);
     if (cut < limit / 2) cut = limit;
+    const before = rest.charCodeAt(cut - 1);
+    const after = rest.charCodeAt(cut);
+    if (before >= 0xD800 && before <= 0xDBFF && after >= 0xDC00 && after <= 0xDFFF) {
+      if (cut === 1) throw new RangeError("The split limit is too small for a surrogate pair");
+      cut--;
+    }
     out.push(rest.slice(0, cut));
     rest = rest.slice(cut).replace(/^\n/, "");
   }
