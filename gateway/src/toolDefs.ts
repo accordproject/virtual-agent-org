@@ -312,13 +312,14 @@ export const TOOLS = {
     owner: "mira",
     description:
       "Add or remove labels on one PR without touching its other labels. Adding an ai/kind:* label replaces the PR's old kind. " +
-      "Only ai/kind:* and labels the repo already has; ai/risk:* and ai/decision:* are the gateway's. Returns the PR's labels.",
+      "Only ai/kind:* and labels the repo already has; ai/risk:* and ai/decision:* are the gateway's. Returns the PR's labels. " +
+      "At least one of add or remove (arrays of label names) is required, e.g. {target: \"accordproject/concerto#123\", add: [\"bug\"]}.",
     input_schema: {
       type: "object",
       properties: {
         target: prTarget,
-        add: strList("Labels to add, e.g. [\"ai/kind:bugfix\", \"bug\"]. Optional"),
-        remove: strList("Labels to remove. Optional"),
+        add: strList("Label names to add, e.g. [\"ai/kind:bugfix\", \"bug\"]. Required unless remove is given"),
+        remove: strList("Label names to remove, e.g. [\"bug\"]. Required unless add is given"),
       },
       required: ["target"],
     },
