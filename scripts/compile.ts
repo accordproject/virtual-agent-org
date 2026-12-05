@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { BUILTIN_TOOLS, EFFORTS, FILE_TOOLS, ROOT, loadAll, readText, type ReviewYaml } from "./lib";
 import { parseCron } from "../gateway/src/cron";
 import { REPOS_MARKER, REPO_RE } from "./repos";
+import { KIND_LABELS } from "../gateway/src/review";
 
 export const PERSON_ROLES = ["owner", "tsc_member", "maintainer"];
 
@@ -23,8 +24,8 @@ export function fullRepo(repo: string, org: string): string {
   return repo.includes("/") ? repo : `${org}/${repo}`;
 }
 
-/** Kinds the gateway runs without the owner, after its own checks (decisions 20 and 36). */
-export const AUTO_KINDS = ["github.approve_ci", "github.review", "github.rerun_ci", "github.first_response"];
+/** Kinds the gateway runs without the owner, after its own checks (decisions 20, 36, 63, 78 and 85). */
+export const AUTO_KINDS = ["github.approve_ci", "github.review", "github.rerun_ci", "github.first_response", "github.approve_pr"];
 /** What GitHub events may wake Mira for (decision 62). */
 export const GITHUB_WAKES = ["review", "merge", "first_response", "ci_failed", "ci_fix"] as const;
 const TONES = ["welcoming", "neutral", "terse"];
@@ -56,6 +57,31 @@ export function validateReview(r: ReviewYaml | undefined): string[] {
     if (typeof p.glob !== "string" || !p.glob.trim() || typeof p.note !== "string" || !p.note.trim()) errs.push(`review.yaml: path_rules[${i}] needs a glob and a note`);
     if (p.repo !== undefined && !REPO_RE.test(String(p.repo))) errs.push(`review.yaml: path_rules[${i}].repo "${p.repo}" should be owner/name`);
   }
+  errs.push(...validateAutoApprove(r.auto_approve));
+  return errs;
+}
+
+export const AUTO_APPROVE_MODES = ["off", "shadow", "on"];
+
+/** review.yaml's auto_approve block (decision 85). It may be left out, which is off. */
+export function validateAutoApprove(a: ReviewYaml["auto_approve"]): string[] {
+  if (a === undefined) return [];
+  const errs: string[] = [];
+  const at = "review.yaml: auto_approve";
+  if (!a || typeof a !== "object") return [`${at} must be a map`];
+  if (!AUTO_APPROVE_MODES.includes(a.mode)) errs.push(`${at}.mode must be one of ${AUTO_APPROVE_MODES.join(", ")}`);
+  const repos = a.repos ?? {};
+  if (typeof repos !== "object" || Array.isArray(repos)) errs.push(`${at}.repos must be a map of owner/name to a mode`);
+  else
+    for (const [repo, mode] of Object.entries(repos)) {
+      if (!REPO_RE.test(repo)) errs.push(`${at}.repos: "${repo}" should be owner/name`);
+      if (!AUTO_APPROVE_MODES.includes(mode)) errs.push(`${at}.repos.${repo} must be one of ${AUTO_APPROVE_MODES.join(", ")}`);
+    }
+  const kinds = KIND_LABELS.map((k) => k.slice("ai/kind:".length));
+  if (!Array.isArray(a.kinds) || !a.kinds.length) errs.push(`${at}.kinds must list at least one kind`);
+  else for (const k of a.kinds) if (!kinds.includes(k)) errs.push(`${at}.kinds: "${k}" is not one of ${kinds.join(", ")}`);
+  if (!(Number.isInteger(a.min_confidence) && a.min_confidence >= 1 && a.min_confidence <= 10)) errs.push(`${at}.min_confidence must be a whole number from 1 to 10`);
+  if (!(Number.isInteger(a.daily_cap) && a.daily_cap >= 0 && a.daily_cap <= 50)) errs.push(`${at}.daily_cap must be a whole number from 0 to 50`);
   return errs;
 }
 
@@ -332,7 +358,13 @@ export function compile(cfg = loadAll()) {
     discord_approval_max_risk: permissions.discord_approval_max_risk ?? "none",
     approvals_app: permissions.approvals_app ?? "both",
     review_check_required: permissions.review_check_required ?? false,
-    review: { ...cfg.review, path_rules: cfg.review.path_rules ?? [] },
+    review: {
+      ...cfg.review,
+      path_rules: cfg.review.path_rules ?? [],
+      ...(cfg.review.auto_approve
+        ? { auto_approve: { ...cfg.review.auto_approve, repos: Object.fromEntries(Object.entries(cfg.review.auto_approve.repos ?? {}).map(([r, m]) => [r.toLowerCase(), m])) } }
+        : {}),
+    },
     model_tiers: cfg.models.tiers,
     discord_channels: Object.fromEntries(
       Object.entries(discord.channels ?? {}).filter(([, id]) => id !== undefined && id !== null && id !== "").map(([k, id]) => [k, String(id)]),

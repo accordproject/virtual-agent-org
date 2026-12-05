@@ -17,6 +17,7 @@ const AUTO_REASONS: Record<string, string> = {
   "github.approve_ci": "CI approval",
   "github.rerun_ci": "CI re-run",
   "github.first_response": "first response",
+  "github.approve_pr": "maintainer's low-risk PR approved",
 };
 
 export function autoReason(kind: string): string {

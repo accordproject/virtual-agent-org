@@ -2,7 +2,8 @@
 //
 // Anyone in people.yaml: /ada, /ask, /status, /queue (ask-only).
 // The owner (OWNER_DISCORD_ID secret): also instructs Ada, approves low- and
-// medium-risk decisions from DM buttons, and can /pause and /stop agents.
+// medium-risk decisions from DM buttons, can /pause and /stop agents, and can turn
+// automatic PR approvals on, off or report them with /autoapprove (decision 85).
 // Telegram only: high-risk decisions, paused tool calls, /resume, /revoke.
 //
 // Replies: Discord never tells a bot about plain replies, so every agent message
@@ -13,6 +14,7 @@
 
 import { agentFromText, assertAvailable, discordApprovable, failureText, messageAgent, postDiscordCard, replyToAgentMessage } from "./agents";
 import { cap, type Ctx } from "./context";
+import { autoApproveCommand } from "./autoApprove";
 import { approve, askAda, markDone, pause, reject, stop } from "./controls";
 import { OVER_ALLOWANCE, memberPrefix, roleFor, startedByFor, withinMemberAllowance } from "./people";
 import { gatherStatus, queueMarkdown, refreshLive, statusCards } from "./status";
@@ -130,6 +132,16 @@ async function command(ctx: Ctx, i: Interaction, userId: string, owner: boolean,
         for (const t of targets) out.push(await (name === "pause" ? pause : stop)(ctx, t));
         await ctx.db.audit({ event_type: `owner.${name}`, detail: { targets, via: "discord" } });
         await ctx.dc?.editOriginal(i.token, out.join("\n\n"));
+      });
+      return DEFER_REPLY;
+    }
+
+    case "autoapprove": {
+      // Owner only (decision 85), as on Telegram.
+      if (!owner) return reply("Only the owner can change automatic approvals.");
+      const arg = opt(i, "action").toLowerCase() || "status";
+      run(async () => {
+        await ctx.dc?.editOriginal(i.token, await autoApproveCommand(ctx, arg));
       });
       return DEFER_REPLY;
     }
@@ -259,6 +271,23 @@ export function commandDefinitions(agents: { name: string; title: string }[]) {
       name: "stop",
       description: "Owner only: interrupt an agent and reject its open decisions",
       options: [{ type: 3, name: "agent", description: "Which agent", required: true, choices: [...agentChoices, { name: "All agents", value: "all" }] }],
+    },
+    {
+      name: "autoapprove",
+      description: "Owner only: automatic approval of maintainers' low-risk PRs",
+      options: [
+        {
+          type: 3,
+          name: "action",
+          description: "on lifts a pause, off pauses, status reports",
+          required: true,
+          choices: [
+            { name: "status", value: "status" },
+            { name: "on", value: "on" },
+            { name: "off", value: "off" },
+          ],
+        },
+      ],
     },
   ];
   // A message command: right-click (or long-press) a bot message, then Apps.

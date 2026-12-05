@@ -24,7 +24,7 @@ test("compile leaves platform ids out of network.json", () => {
 test("validate allows auto only for the kinds the gateway checks itself", () => {
   const cfg = loadAll();
   const permissions = { ...cfg.permissions, action_kinds: { ...cfg.permissions.action_kinds, "github.merge": { risk: "medium" as const, executor: "github" as const, auto: true } } };
-  assert.ok(validate({ ...cfg, permissions }).includes("action kind github.merge: auto is only allowed for github.approve_ci, github.review, github.rerun_ci and github.first_response"));
+  assert.ok(validate({ ...cfg, permissions }).includes("action kind github.merge: auto is only allowed for github.approve_ci, github.review, github.rerun_ci, github.first_response and github.approve_pr"));
   assert.deepEqual(validate(cfg), []);
 });
 
@@ -36,6 +36,31 @@ test("validate checks review.yaml", () => {
   assert.ok(errs.includes("review.yaml: tone.first_time must be one of welcoming, neutral, terse"));
   assert.ok(errs.includes("review.yaml: risk.low_max_lines must not exceed risk.high_over_lines"));
   assert.ok(errs.includes("review.yaml: path_rules[0] needs a glob and a note"));
+});
+
+test("validate checks review.yaml's auto_approve (decision 85)", () => {
+  const cfg = loadAll();
+  const bad = { mode: "always", repos: { concerto: "on", "accordproject/apap": "maybe" }, kinds: ["docs", "anything"], min_confidence: 11, daily_cap: -1 };
+  const errs = validate({ ...cfg, review: { ...cfg.review, auto_approve: bad } });
+  for (const e of [
+    "review.yaml: auto_approve.mode must be one of off, shadow, on",
+    'review.yaml: auto_approve.repos: "concerto" should be owner/name',
+    "review.yaml: auto_approve.repos.accordproject/apap must be one of off, shadow, on",
+    'review.yaml: auto_approve.kinds: "anything" is not one of docs, typo, bugfix, feature, refactor, deps, ci/build, test, spam, unclear',
+    "review.yaml: auto_approve.min_confidence must be a whole number from 1 to 10",
+    "review.yaml: auto_approve.daily_cap must be a whole number from 0 to 50",
+  ]) assert.ok(errs.includes(e), e);
+  // It may be left out (off), and ships on shadow everywhere.
+  const { auto_approve: _, ...without } = cfg.review;
+  assert.deepEqual(validate({ ...cfg, review: without }), []);
+  assert.equal(cfg.review.auto_approve?.mode, "shadow");
+  assert.deepEqual(cfg.review.auto_approve?.repos ?? {}, {});
+});
+
+test("compile passes auto_approve with repo names in lower case", () => {
+  const cfg = loadAll();
+  const out = compile({ ...cfg, review: { ...cfg.review, auto_approve: { ...cfg.review.auto_approve!, repos: { "AccordProject/APAP": "on" } } } });
+  assert.deepEqual(out.review.auto_approve?.repos, { "accordproject/apap": "on" });
 });
 
 test("compile passes the review settings to the gateway", () => {

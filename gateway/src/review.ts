@@ -2,7 +2,7 @@
 // facts and risk, decides whether a merge may be proposed or run, and checks the
 // text of every review it posts. Models return findings; code decides and acts.
 
-import type { ReviewConfig } from "./config";
+import type { AutoApproveConfig, AutoApproveMode, Person, ReviewConfig } from "./config";
 import type { Risk } from "./risk";
 import type { Ctx } from "./context";
 import type { Finding, Review } from "./db";
@@ -107,15 +107,35 @@ export async function ciApprovalRisks(gh: Pick<GitHub, "workflowFiles">, ref: Re
   return files.flatMap((f) => [...workflowRisks(f.text), ...workflowWarnings(f.text)].map((r) => `${f.path}: ${r}`));
 }
 
-/** Files that tell reviewers, human or agent, what to do. A PR changing them is reviewed against the base branch's copy. */
-const GUIDANCE = /(^|\/)((AGENTS|CONTRIBUTING|REVIEWING|CLAUDE)\.md|CODEOWNERS)$/;
+/**
+ * Files that tell reviewers or AI agents what to do, in any folder and any case: a
+ * malicious prompt in one reaches every agent that later works on the repo. Always high
+ * risk, never low, whatever folder they sit in. A PR changing them is reviewed against
+ * the base branch's copy. scripts/codeowners.ts keeps the same files owned.
+ */
+const GUIDANCE = [
+  /(^|\/)(AGENTS?|CLAUDE|GEMINI|CONTRIBUTING|REVIEWING|CONVENTIONS)(\.local)?\.md$/i,
+  /(^|\/)(SKILL\.md|CODEOWNERS|llms(-full)?\.txt|copilot-instructions\.md)$/i,
+  /(^|\/)\.(cursorrules|windsurfrules|clinerules|aider\.conf\.yml)$/i,
+  /(^|\/)\.(claude|agents|cursor|codex|gemini|windsurf|clinerules|continue|github\/instructions|github\/prompts)\//i,
+];
+export const isGuidance = (path: string) => GUIDANCE.some((re) => re.test(path));
+
+/**
+ * Licences, notices and governance files, in any folder and any case: never low risk,
+ * as the TSC's low-risk changes policy says, though they match *.md or *.txt.
+ */
+const POLICY_FILE = /(^|\/)(LICEN[CS]E|COPYING|NOTICE|SECURITY|GOVERNANCE|MAINTAINERS)([.-][^/]*)?$/i;
+export const isPolicyFile = (path: string) => POLICY_FILE.test(path);
 
 export function riskBand(cfg: ReviewConfig, files: string[], lines: number): { risk: Risk; reasons: string[] } {
   const reasons: string[] = [];
   const high = [...new Set([...matching(files, cfg.risk.high_paths), ...ciSensitivePaths(files)])];
   if (high.length) reasons.push(`changes ${list(high)}`);
-  const guidance = files.filter((f) => GUIDANCE.test(f));
+  const guidance = files.filter(isGuidance);
   if (guidance.length) reasons.push(`changes review guidance (${list(guidance)})`);
+  const policy = files.filter(isPolicyFile);
+  if (policy.length) reasons.push(`changes licence or governance files (${list(policy)})`);
   if (lines > cfg.risk.high_over_lines) reasons.push(`${lines} changed lines, over ${cfg.risk.high_over_lines}`);
   if (reasons.length) return { risk: "high", reasons };
   if (!files.length) return { risk: "medium", reasons: ["changed files unknown"] };
@@ -489,3 +509,106 @@ export function renderReview(sha: string, summary: string, findings: ReviewFindi
     .map((f) => ({ path: f.path, line: f.line, body: `${label(f)}\n\n${f.summary}` }));
   return { verdict, body, comments };
 }
+
+// ---- approving maintainers' low-risk PRs (decision 85) -------------------------------
+
+/** The review check's own view of the change: an input to the gateway's decision, never the decision. */
+export interface Assessment {
+  safe_change: boolean;
+  confidence: number;
+  why: string;
+}
+
+/** A well-formed assessment, or null: a missing or malformed one counts as not safe. */
+export function parseAssessment(input: unknown): Assessment | null {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return null;
+  const a = input as Record<string, unknown>;
+  const why = typeof a.why === "string" ? a.why.trim() : "";
+  if (typeof a.safe_change !== "boolean" || !Number.isInteger(a.confidence) || (a.confidence as number) < 1 || (a.confidence as number) > 10) return null;
+  if (!why || why.length > 300) return null;
+  return { safe_change: a.safe_change, confidence: a.confidence as number, why };
+}
+
+/** The mode for one repo: its own entry, else the default. Absent config is off. */
+export function autoApproveMode(cfg: AutoApproveConfig | undefined, repo: string): AutoApproveMode {
+  if (!cfg) return "off";
+  return cfg.repos[repo.toLowerCase()] ?? cfg.mode;
+}
+
+/** Areas where any finding, even a nit, rules out approving without a person. */
+const NO_APPROVAL_AREAS = ["security", "api_compat"];
+/** Merge checks a PR can only pass once someone approves it, so eligibility leaves them out. */
+const APPROVAL_CHECKS = ["maintainer approval"];
+
+/** Logins GitHub gives bots: "name[bot]" in REST, and the dependency bots' bare names in GraphQL. */
+export const isBotLogin = (login: string) => /\[bot\]$/i.test(login) || ["dependabot", "renovate", "github-actions"].includes(login.toLowerCase());
+
+/**
+ * Whether the gateway may approve this PR (decision 85). Every gate is checked and
+ * every failure listed, so shadow verdicts show why PRs don't qualify. Pure: the caller
+ * fetches the facts, labels, people and history.
+ */
+export function autoApproveEligibility(
+  cfg: AutoApproveConfig,
+  facts: PrFacts,
+  review: Review | null,
+  findings: Pick<ReviewFinding, "severity" | "area">[],
+  author: { login: string | null; bot: boolean },
+  labels: string[],
+  assessment: Assessment | null,
+  maintainers: Person[],
+  history: { reverted: boolean; paused: string | null },
+): { eligible: boolean; reasons: string[] } {
+  const reasons: string[] = [];
+  const [owner, name] = facts.target.split("#")[0].toLowerCase().split("/");
+  const repo = `${owner}/${name}`;
+
+  // 1. The author maintains this repo, by people.yaml. Bots never do.
+  const login = author.login?.toLowerCase() ?? "";
+  if (!login) reasons.push("author: unknown");
+  else if (author.bot || isBotLogin(login)) reasons.push(`author: ${author.login} is a bot`);
+  else {
+    const p = maintainers.find((m) => m.github?.toLowerCase() === login);
+    const maintains = (p?.maintains ?? []).map((r) => r.toLowerCase());
+    if (!p) reasons.push(`author: ${author.login} is not in people.yaml`);
+    else if (!p.roles.includes("maintainer") || !(maintains.includes(repo) || maintains.includes(name))) reasons.push(`author: ${author.login} doesn't maintain ${repo}`);
+  }
+
+  // 2. Low risk, as the gateway rates it.
+  if (facts.risk !== "low") reasons.push(`risk: ${facts.risk} (${facts.risk_reasons.join("; ")})`);
+
+  // 3. Exactly one ai/kind:* label, and an allowed one.
+  const kinds = labels.filter((l) => l.toLowerCase().startsWith("ai/kind:")).map((l) => l.slice("ai/kind:".length).toLowerCase());
+  if (!kinds.length) reasons.push("kind: no ai/kind label");
+  else if (kinds.length > 1) reasons.push(`kind: ${kinds.length} ai/kind labels (${kinds.join(", ")})`);
+  else if (!cfg.kinds.includes(kinds[0])) reasons.push(`kind: ${kinds[0]} is not one of ${cfg.kinds.join(", ")}`);
+
+  // 4. Nothing blocking or should-fix, and nothing at all about security or API compatibility.
+  const serious = findings.filter((f) => f.severity === "blocking" || f.severity === "should-fix").length;
+  if (serious) reasons.push(`findings: ${serious} blocking or should-fix`);
+  const sensitive = [...new Set(findings.filter((f) => NO_APPROVAL_AREAS.includes(f.area)).map((f) => f.area))];
+  if (sensitive.length) reasons.push(`findings: in ${sensitive.join(" and ")}`);
+
+  // 5. The review check judged the change safe, confidently enough.
+  if (!assessment) reasons.push("assessment: missing or malformed");
+  else {
+    if (!assessment.safe_change) reasons.push("assessment: not a safe change");
+    if (assessment.confidence < cfg.min_confidence) reasons.push(`assessment: confidence ${assessment.confidence}, under ${cfg.min_confidence}`);
+  }
+
+  // 6. Decision 35's merge checks at the reviewed head, apart from the ones only an approval can pass.
+  // GitHub reports a PR BLOCKED while a required approval is missing, so that state alone doesn't count.
+  const checks = mergeChecks(facts, review?.sha ?? "", review).filter((c) => !APPROVAL_CHECKS.includes(c.name));
+  const blockedByApproval = (c: Check) => c.name === "mergeable" && facts.mergeable === "MERGEABLE" && facts.merge_state === "BLOCKED";
+  for (const c of failed(checks)) if (!blockedByApproval(c)) reasons.push(`merge check: ${c.name} (${c.detail})`);
+
+  // 7 and 8. Never reverted, and not paused.
+  if (history.reverted) reasons.push("history: reverted or needed a follow-up fix");
+  if (history.paused) reasons.push(`paused: ${history.paused}`);
+
+  return { eligible: !reasons.length, reasons };
+}
+
+/** The approving review's text: what it is, and who merges. Nothing about how it was made. */
+export const APPROVAL_BODY =
+  "Approved automatically: a low-risk change from a maintainer of this repo, with nothing blocking in review. The author merges it when ready.";

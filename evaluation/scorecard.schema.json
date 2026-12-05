@@ -22,6 +22,10 @@
         },
         "spend_usd_month_to_date": { "type": "number" },
         "spend_usd_forecast_month": { "type": "number" },
+        "auto_approve": {
+          "type": "object",
+          "description": "Weekly only: read_audit's auto_approve, copied as it comes (decision 85): verdicts, eligible, ineligible_by_gate, approvals, withdrawn, the eligible verdicts that later went wrong, earlier weeks' eligible verdicts that went wrong this week, and whether approvals are paused"
+        },
         "gateway_errors": {
           "type": "array",
           "description": "Weekly only: the gateway's own failures from read_audit, grouped where they say the same thing",

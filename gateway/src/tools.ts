@@ -7,13 +7,14 @@ import { PR_HISTORY, addMonths, communityStats, iso, startOfDay } from "./commun
 import { changeBudget, missingEvidence, proposalGuard, repeatEvidence, submitChange } from "./changes";
 import { cap, type Ctx } from "./context";
 import type { Change, Decision, Review, StartedBy } from "./db";
-import { ciSensitivePaths, executeDecision, inScope } from "./executors";
+import { ciSensitivePaths, executeDecision, inScope, runAuto } from "./executors";
 import { parseTarget, type RepoRef } from "./github";
 import { ACTIVITY_DAYS, activityLine, requestCiFix } from "./githubEvents";
-import { autoReason, recordGithubWrite } from "./githubWrites";
+import { afterReview, autoApproveSummary, onRevertOutcome } from "./autoApprove";
+import { recordGithubWrite } from "./githubWrites";
 import { memberOf } from "./people";
 import {
-  GATEWAY_LABEL, KIND_LABELS, blockedNote, blockedOnly, checklist, ciApprovalRisks, failed, mergeCard, mergeChecks, parseFindings, prFacts, publicTextProblems, queueFrom, renderReview, reviewConfig, reviewLabels, type PrFacts, type ReviewFinding,
+  GATEWAY_LABEL, KIND_LABELS, blockedNote, blockedOnly, checklist, ciApprovalRisks, failed, mergeCard, mergeChecks, parseAssessment, parseFindings, prFacts, publicTextProblems, queueFrom, renderReview, reviewConfig, reviewLabels, type PrFacts, type ReviewFinding,
 } from "./review";
 import { maxRisk, toRisk, type Risk } from "./risk";
 import { schemaProblems } from "./schema";
@@ -139,10 +140,13 @@ const HANDLERS: Record<ToolName, Handler> = {
     const outcome = s(input.outcome, "outcome");
     if (!["merged", "closed", "reverted", "follow_up"].includes(outcome)) throw new ToolError("outcome must be merged, closed, reverted or follow_up");
     const ref = prRef(ctx, target);
-    if (!(await ctx.db.setReviewOutcome(`${ref.owner}/${ref.repo}#${ref.number}`, outcome, s(input.note, "note", false) || undefined))) {
+    const full = `${ref.owner}/${ref.repo}#${ref.number}`;
+    const note = s(input.note, "note", false) || undefined;
+    if (!(await ctx.db.setReviewOutcome(full, outcome, note))) {
       throw new ToolError(`${target} has no posted review`);
     }
-    return `Recorded ${outcome} for ${target}.`;
+    // Decision 85: a revert or follow-up fix of a PR the gateway approved pauses approvals.
+    return `Recorded ${outcome} for ${target}.${await onRevertOutcome(ctx, full.toLowerCase(), outcome, note)}`;
   },
 
   report_status: async (ctx, { agent, sessionId, input }) => {
@@ -382,7 +386,7 @@ async function readAudit(ctx: Ctx, input: Input): Promise<string> {
   }
   // Open-ended: include rows written this very second, which "now" to the second would cut off.
   const until = input.until ? end : "9999-12-31 23:59:59";
-  const [usage, daily, decisions, denials, refusals, toolCalls, changes, blocked, dismissed, gatewayErrors, gatewayErrorCounts, githubWrites, githubWriteCounts] = await Promise.all([
+  const [usage, daily, decisions, denials, refusals, toolCalls, changes, blocked, dismissed, gatewayErrors, gatewayErrorCounts, githubWrites, githubWriteCounts, autoApprove] = await Promise.all([
     ctx.db.sessionUsage(since, until),
     ctx.db.dailySpend(since, until),
     ctx.db.decisionsBetween(since, until),
@@ -396,6 +400,7 @@ async function readAudit(ctx: Ctx, input: Input): Promise<string> {
     ctx.db.gatewayErrorCounts(since, until),
     ctx.db.githubWrites(since, until),
     ctx.db.githubWriteCounts(since, until),
+    autoApproveSummary(ctx, since, until),
   ]);
 
   type Totals = { sessions: number; cost_cents: number } & Record<(typeof TOKEN_FIELDS)[number], number>;
@@ -430,6 +435,7 @@ async function readAudit(ctx: Ctx, input: Input): Promise<string> {
       "dismissed_findings: Mira's review findings dismissed in this period, with the note saying why. Cite one by its id (F-<n>) in the text; it isn't an evidence id.",
       "gateway_errors: failures of the gateway itself (webhooks, schedules, sweeps, GitHub events, follow-ups, Telegram and Discord, tool handlers), oldest first and capped at 200; agent is set only when the failure was in that agent's session. gateway_error_counts gives the exact count per event_type. Cite one as audit:<id>.",
       "github_writes: every write to GitHub (C-7), oldest first and capped at 200: agent, session_id, task_id, the decision that authorised it or 'gateway-internal' with the reason, and args (repo, number, fields changed). flagged is set on a write with neither, such as an agent's own GitHub tool call; check those. github_write_counts gives exact counts per agent and authority. Cite one as audit:<id>.",
+      "auto_approve: the gateway's verdicts on approving maintainers' low-risk PRs (decision 85), one per review check: by mode (shadow records only), how many were eligible, the gates that failed most, real approvals and withdrawals. For eligible verdicts, eligible_went_wrong lists any later changes-requested review by someone other than the author (GitHub events are kept for a limited time) or a reverted or follow_up outcome; that is the go/no-go signal. paused says whether approvals are paused, and why.",
     ],
     agents,
     daily_spend: daily,
@@ -447,6 +453,7 @@ async function readAudit(ctx: Ctx, input: Input): Promise<string> {
     gateway_error_counts: gatewayErrorCounts,
     github_writes: githubWrites,
     github_write_counts: githubWriteCounts,
+    auto_approve: autoApprove,
   });
 }
 
@@ -461,6 +468,7 @@ async function requestAction(ctx: Ctx, agent: string, sessionId: string, input: 
     throw new ToolError("Merge proposals come from the review check. Call request_review_check with your draft review instead.");
   }
   if (kind === "github.review") throw new ToolError("Reviews are posted with submit_review, from a review check.");
+  if (kind === "github.approve_pr") throw new ToolError("Only the gateway approves PRs, after a review check (decision 85). Don't request it.");
   // Rule 5: a member may ask, not instruct. Work a member set going never runs an auto
   // kind, and its cards say whose request it was.
   const member = await sessionMember(ctx, sessionId);
@@ -693,17 +701,6 @@ async function labelPr(ctx: Ctx, agent: string, sessionId: string, input: Input)
   const now = [...current.filter((l) => !drop.includes(l)), ...added];
   await ctx.db.audit({ agent, session_id: sessionId, event_type: "gateway.labelled", detail: { target, added, removed: drop } });
   return `${target} labels: ${now.join(", ") || "none"}`;
-}
-
-/** Runs an auto action kind at once, keeping a decision record and an audit entry like any other. */
-async function runAuto(ctx: Ctx, d: Decision, why: string) {
-  await ctx.db.decide(d.id, "approved", why);
-  const r = await executeDecision(ctx, { ...d, status: "approved" }, autoReason(d.kind))
-    .then((x) => (x.manual ? { ok: false, result: `${d.kind} has no executor` } : x))
-    .catch((e) => ({ ok: false, result: e instanceof Error ? e.message : String(e) }));
-  await ctx.db.markExecuted(d.id, r.ok, r.result);
-  await ctx.db.audit({ agent: d.agent, session_id: d.session_id ?? undefined, event_type: "gateway.auto_executed", detail: { id: d.id, kind: d.kind, target: d.target, ok: r.ok, result: r.result } });
-  return r;
 }
 
 /**
@@ -1033,6 +1030,9 @@ async function requestReviewCheck(ctx: Ctx, sessionId: string, input: Input): Pr
     "4. Call submit_review once, with a short summary and the confirmed findings. The gateway posts it to GitHub. Write",
     `   only about the PR, in a ${f.tone} tone: be kind and specific, and say what would make it mergeable. Mention no one`,
     "   except the author and put code in backticks. If the gateway refuses the text, fix it and submit again.",
+    "   Add assessment {safe_change, confidence 1-10, why}. Set safe_change true only if every change is docs or comments,",
+    "   added tests, formatting, typo fixes, removed dead code, added logging, or a refactor that changes no behaviour;",
+    "   confidence is how sure you are of that. It is one input to the gateway's own decision, never the decision.",
     "5. Only if submit_review reports nothing blocking, queue request_action(kind=\"github.merge\") with payload",
     `   {sha: "${f.sha}", merge_method: "squash"}. Write the rationale so Matt can check the merge from the card alone:`,
     "   - what the change does, in plain English, and any effect on public APIs, the build or dependencies;",
@@ -1090,6 +1090,7 @@ async function submitReview(ctx: Ctx, sessionId: string, input: Input): Promise<
   }
   if (problems.length) throw new ToolError(`Not posted. Fix these and submit again:\n- ${problems.join("\n- ")}`);
 
+  const assessment = parseAssessment(input.assessment);
   const { verdict, body, comments } = renderReview(f.sha, summary, findings);
   const d = await ctx.db.createDecision({
     agent: "mira",
@@ -1112,6 +1113,8 @@ async function submitReview(ctx: Ctx, sessionId: string, input: Input): Promise<
     url: r.result.match(/https:\/\/\S+/)?.[0] ?? null,
     findings: findings.map(({ path, line, severity, area, summary }) => ({ path, line, severity, area, summary })),
   });
+  // Decision 85: the gateway decides, in code, whether to approve a maintainer's low-risk PR. Never throws.
+  await afterReview(ctx, { f, review, findings, assessment, sessionId });
   const next =
     verdict === "request_changes"
       ? "It has blocking findings: don't propose the merge."

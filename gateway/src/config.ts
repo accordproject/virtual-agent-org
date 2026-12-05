@@ -7,7 +7,7 @@ import deployed from "./generated/deployed.json";
 export interface ActionKind {
   risk: Risk;
   executor: "github" | "discord" | "discord_ops" | "discord_dm" | "vimeo" | "manual" | "task";
-  /** Executed at once, without the owner, after the gateway's own safety checks. Only github.approve_ci and github.review. */
+  /** Executed at once, without the owner, after the gateway's own safety checks. Only the kinds in AUTO_KINDS (scripts/compile.ts). */
   auto?: boolean;
 }
 
@@ -19,6 +19,23 @@ export interface ReviewConfig {
   tone: { first_time: string; maintainer: string; default: string };
   risk: { high_over_lines: number; high_paths: string[]; low_max_lines: number; low_paths: string[] };
   path_rules: { glob: string; note: string; repo?: string }[];
+  /** Approving maintainers' low-risk PRs (decision 85). Absent = off. */
+  auto_approve?: AutoApproveConfig;
+}
+
+export type AutoApproveMode = "off" | "shadow" | "on";
+
+export interface AutoApproveConfig {
+  /** The mode for repos not listed in `repos`. */
+  mode: AutoApproveMode;
+  /** Full repo names (owner/name) to their own mode. */
+  repos: Record<string, AutoApproveMode>;
+  /** ai/kind:* kinds that may qualify, without the prefix. */
+  kinds: string[];
+  /** 1-10: the review check's confidence that the change is safe must be at least this. */
+  min_confidence: number;
+  /** Real approvals per UTC day, across the network. */
+  daily_cap: number;
 }
 
 export interface Person {

@@ -27,6 +27,7 @@ import {
 import worker from "../src/index";
 import { handleTool } from "../src/tools";
 import { verifyGitHub } from "../src/webhookVerify";
+import { APPROVAL_BODY } from "../src/review";
 import { HEAD, NETWORK, fakeGitHub, makeTestCtx, memoryD1 } from "./helpers";
 
 const SECRET = "gh-webhook-secret";
@@ -985,5 +986,84 @@ describe("first responses (decision 78)", () => {
     // Another agent's comment, or another kind, is left alone.
     await handleTool(ctx, "mira", "s", "request_action", { kind: "github.merge", target: PR, summary: "m", rationale: "r", risk: "low", payload: { sha: HEAD } }).catch(() => undefined);
     expect((await ctx.db.getDecision(b))?.status).toBe("open");
+  });
+});
+
+describe("withdrawing the gateway's approval (decision 85)", () => {
+  /** An approval the gateway posted at OLD, as GitHub review 9001. */
+  async function approvedAt(ctx: Ctx, sha = OLD) {
+    const id = await ctx.db.addAutoApproveVerdict({ repo: "accordproject/concerto", number: 12, sha, author: "samlee", mode: "on", eligible: true, reasons: [], confidence: 9 });
+    await ctx.db.setVerdictApproved(id, "D-7", 9001);
+    return id;
+  }
+  const row = async (ctx: Ctx, id: number) => (ctx.db as any).db.prepare("SELECT * FROM auto_approve_verdicts WHERE id = ?").bind(id).first();
+
+  it("dismisses its approval when the PR gets new commits, once, and the review wake follows", async () => {
+    const gh = fakeGitHub({ labels: ["ai/decision:auto-approved", "ai/kind:docs"] });
+    const { ctx } = setup(gh);
+    const id = await approvedAt(ctx);
+    await apply(ctx, "pull_request", prEvent("synchronize"));
+    expect(gh.dismissals).toEqual([{ id: 9001, message: "New commits since this automatic approval at 0123456, so it no longer applies." }]);
+    expect(gh.pr.labels).toEqual(["ai/kind:docs"]);
+    expect((await row(ctx, id)).dismissed_at).not.toBeNull();
+    expect((await wakes(ctx)).map((w) => [w.trigger, w.sha])).toEqual([["review", HEAD]]);
+    await apply(ctx, "pull_request", prEvent("synchronize"));
+    expect(gh.dismissals).toHaveLength(1);
+  });
+
+  it("leaves an approval of the current head alone, and reads nothing for PRs it never approved", async () => {
+    const gh = fakeGitHub();
+    const { ctx } = setup(gh);
+    const id = await approvedAt(ctx, HEAD);
+    await apply(ctx, "pull_request", prEvent("synchronize"));
+    expect(gh.dismissals).toHaveLength(0);
+    expect((await row(ctx, id)).dismissed_at).toBeNull();
+  });
+
+  it("audits a dismissal GitHub refuses, and the daily check withdraws one a missed push left", async () => {
+    const gh = fakeGitHub();
+    gh.failDismiss = "GitHub PUT /dismissals: 403";
+    const { ctx } = setup(gh);
+    await approvedAt(ctx);
+    await apply(ctx, "pull_request", prEvent("synchronize"));
+    const errs = (await (ctx.db as any).db.prepare("SELECT detail FROM audit WHERE event_type = 'gateway.auto_approve_withdraw_error'").all()).results;
+    expect(JSON.parse(errs[0].detail).error).toMatch(/403/);
+
+    // A repo that dismisses stale approvals on push already did it: no error.
+    const stale = setup(fakeGitHub({ labels: ["ai/decision:auto-approved"] }));
+    stale.gh.failDismiss = "GitHub PUT /dismissals: 422 Can not dismiss a dismissed pull request review";
+    await approvedAt(stale.ctx);
+    await apply(stale.ctx, "pull_request", prEvent("synchronize"));
+    expect((await (stale.ctx.db as any).db.prepare("SELECT COUNT(*) AS n FROM audit WHERE event_type = 'gateway.auto_approve_withdraw_error'").first()).n).toBe(0);
+    expect(stale.gh.pr.labels).toEqual([]);
+
+    // A failure isn't recorded as withdrawn: the next push tries again.
+    expect((await (ctx.db as any).db.prepare("SELECT dismissed_at FROM auto_approve_verdicts").first()).dismissed_at).toBeNull();
+    gh.failDismiss = null;
+    await apply(ctx, "pull_request", prEvent("synchronize"));
+    expect(gh.dismissals).toEqual([{ id: 9001, message: expect.stringMatching(/^New commits/) }]);
+    expect((await (ctx.db as any).db.prepare("SELECT dismissed_at FROM auto_approve_verdicts").first()).dismissed_at).not.toBeNull();
+
+    const fresh = setup(fakeGitHub());
+    await approvedAt(fresh.ctx);
+    await fresh.ctx.db.queueWake({ trigger: "review", target: PR, sha: HEAD, agent: "mira" }); // makes the PR tracked
+    await dailyCheck(fresh.ctx, new Date("2026-12-02T09:00:00Z"));
+    expect(fresh.gh.dismissals).toEqual([{ id: 9001, message: expect.stringMatching(/^New commits/) }]);
+  });
+
+  it("finds an approval whose review id wasn't recorded, and leaves one still being posted alone", async () => {
+    const gh = fakeGitHub();
+    const { ctx } = setup(gh);
+    gh.approvals.push({ commit_id: OLD, body: APPROVAL_BODY }); // GitHub review 9001
+    const id = await ctx.db.addAutoApproveVerdict({ repo: "accordproject/concerto", number: 12, sha: OLD, author: "samlee", mode: "on", eligible: true, reasons: [], confidence: 9 });
+    await ctx.db.setVerdictApproved(id, "D-7", null);
+    // Being posted: a slot reserved, no decision yet.
+    const inFlight = await ctx.db.addAutoApproveVerdict({ repo: "accordproject/concerto", number: 12, sha: "4".repeat(40), author: "samlee", mode: "on", eligible: true, reasons: [], confidence: 9 });
+    await ctx.db.reserveApproval(inFlight, 3);
+    await apply(ctx, "pull_request", prEvent("synchronize"));
+    expect(gh.dismissals).toEqual([{ id: 9001, message: expect.stringMatching(/^New commits/) }]);
+    expect((await row(ctx, id)).dismissed_at).not.toBeNull();
+    expect((await row(ctx, inFlight)).dismissed_at).toBeNull();
+    expect((await (ctx.db as any).db.prepare("SELECT COUNT(*) AS n FROM audit WHERE event_type = 'gateway.auto_approve_withdraw_error'").first()).n).toBe(0);
   });
 });

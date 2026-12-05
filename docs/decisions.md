@@ -221,7 +221,7 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
 - Typed findings and their outcomes live in the gateway's database, so the share of
   findings maintainers act on is computed, not estimated.
 
-**36. Who posts PR reviews** · RESOLVED: the gateway, as a second `auto` kind
+**36. Who posts PR reviews** · RESOLVED (amended by 85): the gateway, as a second `auto` kind
 
 - The review check submits its confirmed findings with `submit_review`, and the gateway
   posts them as one review that only comments: it never approves or requests changes.
@@ -1049,3 +1049,78 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
   the waiting sessions already over a week old stale.
 - A credential error from a session started before its agent's vault was replaced no
   longer alerts the owner (it compares the session's `vault_ids` with the agent's).
+
+**85. Approving maintainers' low-risk PRs** · RESOLVED (amends 36): shadow first
+
+- Every merge waits for the owner's card, and most of the wait is on small docs and test
+  PRs from people who already maintain the repo. A new `auto` kind, `github.approve_pr`,
+  lets the gateway approve such a PR on GitHub. It approves and never merges: the
+  maintainer merges, and `github.merge` and its card are unchanged. Only the gateway
+  creates it, after a review check; it can't be requested.
+- Two published ideas: an AI reviewer may approve only when the author already has merge
+  rights on what it changes, and everyone else gets a "shadow" verdict that is recorded
+  but never posted (PyTorch's GreenLight); and a funnel of cheap, deterministic checks
+  before the model, where only an allowlist of safe change types qualifies and any one
+  risk signal sends the PR to a person (Meta's RADAR). Start strict, loosen with evidence.
+- The gates, all of which must pass: the author is a maintainer of the repo in
+  `people.yaml`, and not a bot; the risk band is low; the PR has exactly one `ai/kind`
+  label, and it is in `kinds` (docs, typo, test); the posted review has no blocking or
+  should-fix finding and no finding in `security` or `api_compat`; the review check
+  rated the change safe with confidence of at least `min_confidence` (8 of 10); decision
+  35's merge checks pass at the reviewed head, apart from approval (a PR GitHub reports
+  blocked counts as passing, since a missing approval blocks it); the PR has no reverted
+  or follow-up outcome; and approvals aren't paused. Every verdict lists all the gates it
+  failed.
+- The review check's assessment (`safe_change`, `confidence`, `why`) is one input to the
+  gateway's decision, never the decision; a missing or malformed one counts as not safe.
+  `safe_change` covers only docs or comments, added tests, formatting, typo fixes,
+  removed dead code, added logging, and refactors that change no behaviour.
+- Modes per repo in `config/review.yaml`: `off`, `shadow` (records the verdict only) and
+  `on` (approves within a daily cap of 3 across the network). Every repo starts on
+  shadow. Modes change only by a config PR. A slot under the cap is taken in one D1
+  statement before posting, so review checks finishing together can't exceed it, and
+  given back if the approval isn't posted.
+- An approval is posted only while the reviewed commit is the PR's head, since an
+  approval of an older commit still counts on repos that don't dismiss stale ones. A
+  push landing while it is posted is caught by reading the head again once the approval
+  is recorded, and the approval is withdrawn at once.
+- New commits on an approved PR withdraw the approval; the review wake then reviews the
+  new head, which may approve again. Only a withdrawal that worked is recorded, so a
+  failed one is tried again on the next push and by the daily check. A revert or follow-up fix of an approved PR pauses
+  approvals on every repo and tells the owner; `/autoapprove on` lifts the pause,
+  `/autoapprove off` sets one and `/autoapprove status` reports, for the owner only, in
+  Telegram and Discord. A revert after a shadow verdict is only recorded.
+- Vera's weekly scorecard reports the verdicts, the gates that failed most, real
+  approvals, and every eligible PR later met by a changes-requested review, a revert or a
+  follow-up fix, including one whose verdict was in an earlier week. Go/no-go for the first repo: at least 15 eligible verdicts over about
+  four weeks, none of which later went wrong. Widen a month later if nothing was
+  reverted.
+- An approval only saves time where GitHub counts it. Every repo in scope requires an
+  approving review. Tested on the sandbox repo on 2 December 2026, under a ruleset
+  requiring one approval: the App's approval took a PR from REVIEW_REQUIRED to APPROVED,
+  so GitHub counts it. Code-owner review can't be given by an App, so the TSC's low-risk
+  changes policy leaves docs and tests without a code owner: `npm run codeowners` writes
+  the same block into each repo's CODEOWNERS, from `risk.low_paths` in
+  `config/review.yaml`, and keeps guidance, licence, CI, dependency, build and release
+  files with the default owners. Repos without a CODEOWNERS file (apap, template-engine,
+  techdocs, concerto-docs) need nothing; template-engine's rule requiring a review from
+  the maintainers team needs its file patterns limited to code. Not chosen: a
+  machine-user maintainer account (a TSC policy change, and a credential that can
+  approve anything); bypass (decision 81); or keeping the block in the organisation's
+  `.github` repo, since GitHub reads CODEOWNERS only from each repo itself.
+- AI agents' instructions are never low risk, wherever they are and in any case: a
+  malicious prompt in `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, a `SKILL.md`, `llms.txt`, or
+  a folder such as `.claude/` or `.cursor/` reaches every agent that later works on the
+  repo. The gateway rates them high risk (before this, only the exact names `AGENTS.md`
+  and `CLAUDE.md` were caught, so `claude.md` or `.claude/commands/` counted as low), and
+  the CODEOWNERS block keeps them with the default owners in their usual spellings.
+- Licences, notices, `SECURITY`, `GOVERNANCE` and `MAINTAINERS` files are never low risk
+  either, in any folder and any case, as the policy says. The CODEOWNERS block keeps
+  everything the gateway rates high risk owned, and a test checks the two agree.
+- The CODEOWNERS PRs wait until the TSC adopts the low-risk changes policy.
+- Verdicts are in a new `auto_approve_verdicts` table (migration 0018); the pause is a
+  `gateway_state` key.
+- Not chosen: GreenLight itself (built for a far larger project); a learned risk score
+  or per-author trust score; merging automatically; approving PRs from contributors who
+  aren't maintainers, since review is how they learn and grow into maintainers; and bot
+  or Felix PRs as a class, which shadow data may support later.

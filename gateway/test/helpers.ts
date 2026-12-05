@@ -236,6 +236,26 @@ export function fakeGitHub(pr: Partial<FakePr> = {}) {
       posted.push(review);
       return { html_url: `https://github.com/accordproject/concerto/pull/12#pullrequestreview-${posted.length}` };
     },
+    /** Approving reviews the gateway posted (decision 85), and the ones it dismissed. */
+    approvals: [] as { commit_id: string; body: string }[],
+    /** Runs as an approval is posted: a test pushes a commit here to race it. */
+    onApprove: null as null | (() => void),
+    approvePr: async (_r: unknown, a: { commit_id: string; body: string }) => {
+      gh.approvals.push(a);
+      gh.onApprove?.();
+      const id = 9000 + gh.approvals.length;
+      return { id, html_url: `https://github.com/accordproject/concerto/pull/12#pullrequestreview-${id}` };
+    },
+    /** The PR's reviews: the approvals above, dismissed or not. */
+    reviews: async () =>
+      gh.approvals.map((a, i) => ({ id: 9001 + i, state: gh.dismissals.some((d) => d.id === 9001 + i) ? "DISMISSED" : "APPROVED", commit_id: a.commit_id, body: a.body, user: { login: "accord-gateway[bot]", type: "Bot" } })),
+    dismissals: [] as { id: number; message: string }[],
+    failDismiss: null as string | null,
+    dismissReview: async (_r: unknown, id: number, message: string) => {
+      if (gh.failDismiss) throw new Error(gh.failDismiss);
+      gh.dismissals.push({ id, message });
+      return {};
+    },
     labels: async () => {
       if (gh.rejectLabels) throw new Error("GitHub GET /labels: 403 Resource not accessible by integration");
       return [...p.labels];

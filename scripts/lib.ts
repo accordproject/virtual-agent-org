@@ -94,6 +94,7 @@ export interface ReviewYaml {
   tone: { first_time: string; maintainer: string; default: string };
   risk: { high_over_lines: number; high_paths: string[]; low_max_lines: number; low_paths: string[] };
   path_rules?: { glob: string; note: string; repo?: string }[];
+  auto_approve?: { mode: string; repos?: Record<string, string> | null; kinds: string[]; min_confidence: number; daily_cap: number };
 }
 export interface McpYaml {
   servers: Record<string, { url: string; token_env: string }>;
