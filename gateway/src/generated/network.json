@@ -378,10 +378,6 @@
         "weekly_update": {
           "model": "claude-sonnet-5-5",
           "effort": "medium"
-        },
-        "follow_up": {
-          "model": "claude-sonnet-5-5",
-          "effort": "low"
         }
       }
     },
