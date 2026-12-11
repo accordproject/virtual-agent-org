@@ -125,6 +125,17 @@ export function toTimecode(seconds: number): string {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.000`;
 }
 
+/** Strips WebVTT cue tags and any leftover angle brackets without HTML-escaping plain text. */
+function stripTags(text: string): string {
+  let prev: string;
+  let out = text;
+  do {
+    prev = out;
+    out = out.replace(/<[^>]*>/g, "");
+  } while (out !== prev);
+  return out.replace(/[<>]/g, "");
+}
+
 /** WebVTT → "[mm:ss] text" lines, merging repeated captions. */
 export function vttToLines(vtt: string): string {
   const out: string[] = [];
@@ -134,10 +145,7 @@ export function vttToLines(vtt: string): string {
     const i = lines.findIndex((l) => l.includes("-->"));
     if (i < 0) continue;
     const start = lines[i].split("-->")[0].trim();
-    const text = lines
-      .slice(i + 1)
-      .join(" ")
-      .replace(/<[^>]+>/g, "")
+    const text = stripTags(lines.slice(i + 1).join(" "))
       .replace(/\s+/g, " ")
       .trim();
     if (!text || text === last) continue;
