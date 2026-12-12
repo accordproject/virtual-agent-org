@@ -15,11 +15,10 @@ tiers:
 agents:
   ada:
     default: deep
-    effort: low                                # check-ins and chat with Matt
+    effort: low                                # check-ins, chat and follow-ups
     tasks:
       evaluation: { tier: deep, effort: medium }
       weekly_update: { tier: standard, effort: medium }   # the Tuesday deck for Matt, before the Tech WG (decision 79)
-      follow_up: { tier: standard, effort: low }   # gateway-started sessions: task blocked, approved decision failed (decision 268)
   mira:
     default: standard
     effort: medium                             # chat, tasks, merge proposals, lessons
