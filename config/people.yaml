@@ -9,51 +9,38 @@
 # in the git-ignored config/people.ids.yaml (see config/people.ids.example.yaml),
 # keyed by name, and `npm run people:ids` loads them into the gateway.
 #
-# Roles (one, or a list such as `role: [tsc_member, maintainer]`):
+# Maintainers are not listed here. They come from config/maintainers.yaml, a copy
+# of the TSC's maintainer registry (`npm run maintainers:pull`), matched to the
+# people below by GitHub login. A maintainer who isn't below is added under the
+# registry's name, which is the name to key their ids by in people.ids.yaml.
+#
+# Roles (one, or a list such as `role: [owner, tsc_member]`):
 #   owner        Matt (owner rights still come only from the secret above)
 #   tsc_member   Technical Steering Committee member
-#   maintainer   reviews and merges; add `maintains: [concerto, template-engine]`
-#                to say where, so Mira requests their review on those repos
 #
-# github: login, for matching people across PRs, Discord and Telegram
+# github: login, for matching people across PRs, Discord, Telegram and the registry
 people:
   - name: Matt Roberts
-    role: [owner, tsc_member, maintainer]
+    role: [owner, tsc_member]
     github: mttrbrts
   - name: Dan Selman
-    role: [tsc_member, maintainer]
-    maintains: [concerto, template-engine]
+    role: tsc_member
     github: dselman
   - name: Diana Lease
-    role: [tsc_member, maintainer]
+    role: tsc_member
     github: dianalease
   - name: Niall Roche
-    role: [tsc_member, maintainer]
-    maintains: [apap]
+    role: tsc_member
     github: niallroche
   - name: Martin Halford
-    role: [tsc_member]
+    role: tsc_member
     github: martinhalford
   - name: Jonathan Casey
-    role: [tsc_member, maintainer]
-    maintains: [concerto]
+    role: tsc_member
     github: jonathan-casey
   - name: Tom Brooke
     role: tsc_member
     github: tbrooke
-  - name: Ertugrul Karademir
-    role: maintainer
-    maintains: [concerto, concerto-rust]
-    github: ekarademir
-  - name: Jamie Shorten
-    role: maintainer
-    maintains: [concerto, concerto-rust, concerto-dotnet]
-    github: jamieshorten
-  - name: Sanket Shevkar
-    role: maintainer
-    maintains: [concerto, template-archive]
-    github: sanketshevkar
   # - name: Jane Doe
-  #   role: [tsc_member, maintainer]
-  #   maintains: [concerto]
+  #   role: tsc_member
   #   github: janedoe

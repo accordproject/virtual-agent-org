@@ -73,6 +73,7 @@ export interface PeopleYaml {
   people: {
     name: string;
     role: string | string[];
+    /** No longer allowed: maintainers come from config/maintainers.yaml. Kept so validate can say so. */
     maintains?: string[];
     github?: string;
     discord?: string | number;
@@ -82,6 +83,26 @@ export interface PeopleYaml {
 /** config/people.ids.yaml (git-ignored): platform ids by the person's name in people.yaml. */
 export type PeopleIdsYaml = Record<string, { discord?: string | number; telegram?: string | number }>;
 export const PEOPLE_IDS_PATH = "config/people.ids.yaml";
+
+/**
+ * config/maintainers.yaml: a copy of the TSC's maintainer registry, the source of truth
+ * for who maintains what (`npm run maintainers:pull`). Areas, each with a GitHub team.
+ */
+export interface MaintainersYaml {
+  areas: Record<
+    string,
+    {
+      team: string;
+      repos: string[];
+      maintainers: { github: string; name: string; since?: string; approved?: string }[];
+      emeritus?: { github: string; name: string }[];
+    }
+  >;
+  unassigned?: string[];
+}
+export const MAINTAINERS_PATH = "config/maintainers.yaml";
+/** Where `maintainers:pull` copies the registry from: a repo in the network's org. */
+export const MAINTAINERS_SOURCE = { repo: "technical-steering-committee", path: "maintainers.yaml", branch: "main" };
 
 export interface DiscordYaml {
   channels?: { announcements?: string | number; agent_ops?: string | number };
@@ -108,6 +129,7 @@ export function loadAll() {
     schedules: readYaml<SchedulesYaml>("config/schedules.yaml"),
     mcp: readYaml<McpYaml>("config/mcp_servers.yaml"),
     people: readYaml<PeopleYaml>("config/people.yaml"),
+    maintainers: readYaml<MaintainersYaml>(MAINTAINERS_PATH),
     peopleIds: existsSync(join(ROOT, PEOPLE_IDS_PATH)) ? (readYaml<PeopleIdsYaml>(PEOPLE_IDS_PATH) ?? {}) : {},
     discord: readYaml<DiscordYaml>("config/discord.yaml") ?? {},
     review: readYaml<ReviewYaml>("config/review.yaml"),

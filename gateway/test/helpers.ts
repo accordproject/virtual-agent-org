@@ -78,8 +78,12 @@ export const NETWORK: NetworkConfig = {
   people: [
     { name: "Matt Roberts", roles: ["owner"], github: "mttrbrts", telegram: "555" },
     { name: "Jane Doe", roles: ["tsc_member"], github: "janedoe", telegram: "88", discord: "123456789012345678" },
-    { name: "Sam Lee", roles: ["tsc_member", "maintainer"], maintains: ["accordproject/concerto"], github: "samlee", telegram: "66" },
+    { name: "Sam Lee", roles: ["tsc_member", "maintainer"], maintains: ["accordproject/concerto"], areas: ["concerto"], github: "samlee", telegram: "66" },
     { name: "Ali Khan", roles: ["maintainer"], github: "alikhan", discord: "223456789012345678" },
+  ],
+  maintainer_groups: [
+    { area: "concerto", team: "accordproject/maintainers-concerto", repos: ["accordproject/concerto"], maintainers: ["samlee", "alikhan", "janedoe", "gone-login"] },
+    { area: "apap", team: "accordproject/maintainers-apap", repos: ["accordproject/apap"], maintainers: ["samlee"] },
   ],
   agents: {
     ada: { name: "ada", title: "Chief of Staff", phase: 1, requestable: ["spec.change"] },

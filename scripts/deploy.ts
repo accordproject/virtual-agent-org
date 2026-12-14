@@ -82,21 +82,37 @@ function systemPrompt(agent: string): string {
 
 function rosterSection(): string {
   const label: Record<string, string> = { owner: "TSC chair (Matt, the owner)", tsc_member: "TSC member", maintainer: "maintainer" };
-  const rows = (compile(cfg).people ?? []).map((p) => {
+  const compiled = compile(cfg);
+  // Only the repos the network works on: the registry covers the whole org.
+  const inScope = new Set(compiled.repos.map((r) => r.toLowerCase()));
+  const scoped = (repos: string[] | undefined) => (repos ?? []).filter((r) => inScope.has(r.toLowerCase()));
+  const rows = (compiled.people ?? []).map((p) => {
     const roles = p.roles.map((r) => label[r] ?? r).join(", ");
-    return `| ${p.name} | ${p.github ? `@${p.github}` : "—"} | ${roles} | ${p.maintains?.join(", ") || "—"} |`;
+    return `| ${p.name} | ${p.github ? `@${p.github}` : "—"} | ${roles} | ${scoped(p.maintains).join(", ") || "—"} |`;
   });
+  const groups = compiled.maintainer_groups.map((g) => `| ${g.team} | ${scoped(g.repos).join(", ") || "—"} | ${g.maintainers.map((m) => `@${m}`).join(", ")} |`);
   return [
     "## People",
     "",
-    "Who's who in the project. Maintainers review and merge: request their review (GitHub's reviewer request,",
-    "not an @mention) on PRs in repos they maintain, or from any listed maintainer when a repo has none.",
+    "Who's who in the project. Maintainers come from the TSC's maintainer registry; they review and merge.",
+    "Request their review (GitHub's reviewer request, not an @mention) on PRs in repos they maintain,",
+    "or from any listed maintainer when a repo has none.",
     "Don't @mention the people below in public text. When one of them needs to know something that shouldn't be public,",
     "request discord.ops with payload {text, mention: [their GitHub logins]}: it posts to the private #agent-ops channel and pings them.",
     "",
-    "| Name | GitHub | Roles | Maintains |",
+    "| Name | GitHub | Roles | Maintains (repos in scope) |",
     "| --- | --- | --- | --- |",
     ...rows,
+    "",
+    "### Maintainer groups",
+    "",
+    "Each area of the registry has a GitHub team. To nudge a repo's maintainers, put the team in `mention`",
+    "(e.g. mention: [\"accordproject/maintainers-concerto\"]): the gateway pings each of its maintainers who has a",
+    "Discord id. A repo in two areas has two teams; name both.",
+    "",
+    "| Team | Repos in scope | Maintainers |",
+    "| --- | --- | --- |",
+    ...groups,
   ].join("\n");
 }
 

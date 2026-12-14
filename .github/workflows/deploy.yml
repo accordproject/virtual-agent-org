@@ -65,7 +65,7 @@ jobs:
 
           echo "| Part | Deploy |" >> "$GITHUB_STEP_SUMMARY"
           echo "| --- | --- |" >> "$GITHUB_STEP_SUMMARY"
-          people=$(flag '^config/people\.yaml$')
+          people=$(flag '^config/(people|maintainers)\.yaml$')
           migrations=$(flag '^gateway/migrations/')
           gateway=$(flag '^(gateway/|config/|scripts/(compile|lib|repos)\.ts$)')
           agents=$(flag '^(agents/|context/|evaluation/|reports/|skills/|config/|scripts/(deploy|compile|lib|memory|repos)\.ts$|gateway/src/(toolDefs|managed|config)\.ts$)')
@@ -173,7 +173,7 @@ jobs:
           fi
 
       # People's ids live outside the repo, so the gateway needs them loaded whenever
-      # people.yaml changes, or people lose access.
+      # people.yaml or the maintainer registry changes, or people lose access.
       - name: Load people's ids
         if: ${{ needs.plan.outputs.people == 'true' }}
         env:

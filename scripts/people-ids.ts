@@ -7,7 +7,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { validate } from "./compile";
+import { peopleOf, validate } from "./compile";
 import { PEOPLE_IDS_PATH, ROOT, loadAll } from "./lib";
 
 const DRY = process.argv.includes("--dry-run");
@@ -30,7 +30,7 @@ for (const [name, v] of Object.entries(cfg.peopleIds)) {
   if (discord || telegram) ids[name] = { ...(discord ? { discord } : {}), ...(telegram ? { telegram } : {}) };
 }
 for (const [name, v] of Object.entries(ids)) console.log(`  ${name}: ${Object.keys(v).join(", ")}`);
-const missing = (cfg.people.people ?? []).map((p) => p.name).filter((n) => !ids[n]);
+const missing = peopleOf(cfg).map((p) => p.name).filter((n) => !ids[n]);
 if (missing.length) console.log(`  No ids (can't reach the network or be pinged): ${missing.join(", ")}`);
 
 if (DRY) process.exit(0);
