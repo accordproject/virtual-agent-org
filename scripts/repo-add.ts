@@ -159,7 +159,7 @@ for (const [label, paths] of [
 // 6. Someone maintains it, so Mira knows whom to ask for review.
 const maintainers = (compile(cfg).people ?? []).filter((p) => p.maintains?.some((r) => r.toLowerCase() === repo.toLowerCase()));
 if (maintainers.length) report("ok", `maintained by ${maintainers.map((p) => p.name).join(", ")}`);
-else report("fail", `nobody in config/people.yaml maintains it; Mira will ask any listed maintainer`, `add "${name}" to someone's maintains: list`);
+else report("fail", `no area in the TSC maintainer registry lists it; Mira will ask any listed maintainer`, `add "${name}" to an area in technical-steering-committee/maintainers.yaml, then npm run maintainers:pull`);
 
 const mark = { ok: "✓", fail: "✗", unknown: "?" };
 console.log(`\nChecks for ${repo}\n`);

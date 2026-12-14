@@ -1,24 +1,56 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { compile, cronTime, validate } from "./compile";
+import { compile, cronTime, peopleOf, validate } from "./compile";
 import { loadAll } from "./lib";
 
-const withPeople = (people: object[], peopleIds: object) => ({ ...loadAll(), people: { people }, peopleIds }) as ReturnType<typeof loadAll>;
+const withPeople = (people: object[], peopleIds: object, areas: object = {}) =>
+  ({ ...loadAll(), people: { people }, peopleIds, maintainers: { areas } }) as ReturnType<typeof loadAll>;
+const CONCERTO = { concerto: { team: "maintainers-concerto", repos: ["concerto", "concerto-cli"], maintainers: [{ github: "KimPark", name: "Kim Park" }, { github: "lee", name: "Lee Chan" }] } };
 
 test("validate keeps platform ids out of people.yaml", () => {
-  const errs = validate(withPeople([{ name: "Kim Park", role: "maintainer", discord: "323456789012345678" }], {}));
+  const errs = validate(withPeople([{ name: "Kim Park", role: "tsc_member", discord: "323456789012345678" }], {}));
   assert.ok(errs.includes("Kim Park: move the discord id to config/people.ids.yaml; ids stay out of the repo"));
 });
 
 test("validate checks people.ids.yaml names and ids", () => {
-  const errs = validate(withPeople([{ name: "Kim Park", role: "maintainer" }], { "Kim Park": { telegram: "12ab" }, "Nobody": { discord: "323456789012345678" } }));
+  const errs = validate(withPeople([{ name: "Kim Park", role: "tsc_member" }], { "Kim Park": { telegram: "12ab" }, "Nobody": { discord: "323456789012345678" } }));
   assert.ok(errs.includes('Kim Park: telegram id "12ab" should be digits only'));
-  assert.ok(errs.includes('config/people.ids.yaml: "Nobody" is not a name in config/people.yaml'));
+  assert.ok(errs.includes('config/people.ids.yaml: "Nobody" is not a name in config/people.yaml or config/maintainers.yaml'));
 });
 
 test("compile leaves platform ids out of network.json", () => {
-  const out = compile(withPeople([{ name: "Kim Park", role: "maintainer", github: "kimpark" }], { "Kim Park": { discord: "323456789012345678" } }));
-  assert.deepEqual(out.people, [{ name: "Kim Park", roles: ["maintainer"], github: "kimpark" }]);
+  const out = compile(withPeople([{ name: "Kim Park", role: "tsc_member", github: "kimpark" }], { "Kim Park": { discord: "323456789012345678" } }));
+  assert.deepEqual(out.people, [{ name: "Kim Park", roles: ["tsc_member"], github: "kimpark" }]);
+});
+
+test("maintainers come from the registry, matched to people.yaml by GitHub login", () => {
+  const cfg = withPeople([{ name: "Kim Park", role: "tsc_member", github: "kimpark" }], {}, CONCERTO);
+  assert.deepEqual(peopleOf(cfg), [
+    { name: "Kim Park", roles: ["tsc_member", "maintainer"], maintains: ["accordproject/concerto", "accordproject/concerto-cli"], areas: ["concerto"], github: "kimpark" },
+    { name: "Lee Chan", roles: ["maintainer"], maintains: ["accordproject/concerto", "accordproject/concerto-cli"], areas: ["concerto"], github: "lee" },
+  ]);
+  assert.deepEqual(compile(cfg).maintainer_groups, [
+    { area: "concerto", team: "accordproject/maintainers-concerto", repos: ["accordproject/concerto", "accordproject/concerto-cli"], maintainers: ["KimPark", "lee"] },
+  ]);
+  // A registry-only maintainer's ids are keyed by the registry's name.
+  assert.deepEqual(validate({ ...cfg, peopleIds: { "Lee Chan": { discord: "323456789012345678" } } }), []);
+});
+
+test("validate keeps maintainers out of people.yaml and checks the registry", () => {
+  const errs = validate(
+    withPeople([{ name: "Kim Park", role: ["tsc_member", "maintainer"], maintains: ["concerto"] }, { name: "Lee Chan", role: "tsc_member", github: "leechan" }], {}, {
+      ...CONCERTO,
+      broken: { repos: ["not a repo"], maintainers: [{ github: "bad login!" }] },
+    }),
+  );
+  assert.ok(errs.includes("Kim Park: the maintainer role comes from config/maintainers.yaml (the TSC registry); remove it from people.yaml"));
+  assert.ok(errs.includes("Kim Park: maintains comes from config/maintainers.yaml (the TSC registry); remove it from people.yaml"));
+  assert.ok(errs.includes("Kim Park: is a maintainer of concerto as @KimPark in config/maintainers.yaml; give them that GitHub login in people.yaml"));
+  assert.ok(errs.includes("Lee Chan: is a maintainer of concerto as @lee in config/maintainers.yaml; give them that GitHub login in people.yaml"));
+  assert.ok(errs.includes("config/maintainers.yaml: area broken needs a team, such as maintainers-broken"));
+  assert.ok(errs.includes('config/maintainers.yaml: area broken: "not a repo" is not a repo name'));
+  assert.ok(errs.includes('config/maintainers.yaml: area broken: "bad login!" is not a GitHub login'));
+  assert.ok(validate(withPeople([], {}, {})).includes("config/maintainers.yaml: no areas. Run npm run maintainers:pull"));
 });
 
 test("validate allows auto only for the kinds the gateway checks itself", () => {

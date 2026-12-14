@@ -131,7 +131,7 @@ describe("people", () => {
   it("describes people by their roles", async () => {
     const { describePerson } = await import("../src/people");
     const { ctx } = makeTestCtx();
-    expect(describePerson(ctx, "telegram", 66)).toBe("Sam Lee (TSC member, maintainer of accordproject/concerto)");
+    expect(describePerson(ctx, "telegram", 66)).toBe("Sam Lee (TSC member, maintainer of concerto)");
     expect(describePerson(ctx, "discord", "223456789012345678")).toBe("Ali Khan (maintainer)");
   });
 
@@ -347,6 +347,16 @@ describe("#agent-ops pings", () => {
     await ping(ctx, ["@alikhan", "Jane Doe"]);
     expect(fakes.sent[0].text).toContain("Posts to: #agent-ops");
     expect(fakes.sent[0].text).toContain("Pings: Ali Khan, Jane Doe");
+    expect(await approve(ctx, "D-1")).toBe("D-1: Posted to #agent-ops pinging Ali Khan, Jane Doe");
+    expect(fakes.ops).toEqual([{ text: "PR #3 has waited 4 days for review", ids: ["223456789012345678", "123456789012345678"] }]);
+  });
+
+  it("pings a maintainer group's members who have a Discord id, and lists the rest on the card", async () => {
+    const { ctx, fakes } = makeTestCtx({ dryRun: false });
+    await ping(ctx, ["@accordproject/maintainers-concerto"]);
+    expect(fakes.sent[0].text).toContain("Pings: Ali Khan, Jane Doe");
+    expect(fakes.sent[0].text).toContain("For: accordproject/maintainers-concerto");
+    expect(fakes.sent[0].text).toContain("Not pinged (no Discord id): Sam Lee, gone-login");
     expect(await approve(ctx, "D-1")).toBe("D-1: Posted to #agent-ops pinging Ali Khan, Jane Doe");
     expect(fakes.ops).toEqual([{ text: "PR #3 has waited 4 days for review", ids: ["223456789012345678", "123456789012345678"] }]);
   });

@@ -21,10 +21,10 @@ Accord Project is an open source project for smart legal agreements: templates, 
 
 ## Reference information
 
-- CODEOWNERS are present in every repo. The @accordproject/maintainers group in GitHub includes all maintainers, and @accordproject/tsc includes all TSC members
+- Maintainers are recorded in the TSC's maintainer registry (https://github.com/accordproject/technical-steering-committee/blob/main/maintainers.yaml), by area. Each area has a GitHub team, such as @accordproject/maintainers-concerto, inside @accordproject/maintainers, which includes all maintainers; @accordproject/tsc includes all TSC members. Where a repo has CODEOWNERS, it names the area's team. The maintainer policy: https://github.com/accordproject/governance/blob/main/policies/maintainers.md
 - Tech WG day, time and joining link. Wednesday at 8am ET, https://us06web.zoom.us/j/3781463524?pwd=REVwaVhrTldMSnpFOGhJMHd2NktoQT09
 - Community channels (Discord, server 874841541787656263). Key channels are announcements (874841542311960608), technology-wg (874874269996298252) & tsc (874895668823609364)
-- TSC members, maintainers and the repos they maintain: the People section of your instructions. To reach one of them privately, request `discord.ops` (a ping in #agent-ops) or, if you may, `message.person` (a Discord DM)
+- TSC members, maintainers, the repos they maintain and each area's team: the People section of your instructions. To reach one of them privately, request `discord.ops` (a ping in #agent-ops; name a team to ping its maintainers) or, if you may, `message.person` (a Discord DM)
 - The project website (https://accordproject.org)
 - Topics currently off limits for public comment.
 - Governance docs:

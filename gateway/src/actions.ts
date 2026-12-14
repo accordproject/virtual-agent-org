@@ -4,7 +4,7 @@
 // never in agent sandboxes.
 
 import { CHANGE_TYPES, EVIDENCE_ID, MEASURES, OWNER_TYPES, changeRisk, startChange } from "./changes";
-import type { ActionKind, Person } from "./config";
+import type { ActionKind, MaintainerGroup, Person } from "./config";
 import type { Ctx } from "./context";
 import type { Decision } from "./db";
 import { parseTarget, type RepoRef } from "./github";
@@ -180,6 +180,12 @@ const refString = (r: RepoRef) => `${r.owner}/${r.repo}${r.number ? `#${r.number
 function findPerson(ctx: Ctx, who: string): Person | undefined {
   const key = who.toLowerCase();
   return (ctx.network.people ?? []).find((p) => p.github?.toLowerCase() === key || p.name.toLowerCase() === key);
+}
+
+/** A TSC registry area named by its GitHub team, with or without the org: "accordproject/maintainers-concerto" or "maintainers-concerto". */
+function findGroup(ctx: Ctx, who: string): MaintainerGroup | undefined {
+  const key = who.toLowerCase();
+  return (ctx.network.maintainer_groups ?? []).find((g) => g.team.toLowerCase() === key || g.team.split("/").pop()?.toLowerCase() === key);
 }
 
 // ---- views ------------------------------------------------------------------
@@ -775,22 +781,44 @@ const discordOps: ActionSpec = {
     const f = new Fields(payload);
     const text = f.text("text", { required: true, aliases: POST_ALIASES.slice(1), max: 20_000 });
     const mention: string[] = [];
-    for (const who of f.names("mention")) {
+    // A maintainer group (a team in the TSC registry) pings each of its maintainers who has
+    // a Discord id; the rest are listed on the card, so a nudge still reaches the area.
+    const groups: string[] = [];
+    const unreachable: string[] = [];
+    // `groups` and `not_pinged` come back when the gateway checks a stored request again
+    // before running it: groups are expanded afresh, so registry changes apply.
+    f.names("not_pinged");
+    for (const who of [...f.names("mention"), ...f.names("groups")]) {
+      const g = findGroup(ctx, who);
+      if (g) {
+        const members = g.maintainers.map((login) => ({ login, p: findPerson(ctx, login) }));
+        if (!members.some((m) => m.p?.discord)) f.problems.push(`Can't ping ${g.team}: none of its maintainers has a Discord id`);
+        for (const { login, p } of members) {
+          if (p?.discord) {
+            if (!mention.includes(p.name)) mention.push(p.name);
+          } else if (!unreachable.includes(p?.name ?? login)) unreachable.push(p?.name ?? login);
+        }
+        if (!groups.includes(g.team)) groups.push(g.team);
+        continue;
+      }
       const p = findPerson(ctx, who);
-      if (!p?.discord) f.problems.push(`Can't ping ${who}: not in people.yaml with a Discord id`);
+      if (!p?.discord) f.problems.push(`Can't ping ${who}: not in people.yaml or the maintainer registry with a Discord id`);
       else if (!mention.includes(p.name)) mention.push(p.name);
     }
     f.done();
-    return { target: "discord:#agent-ops", payload: { text, mention } };
+    const notPinged = unreachable.filter((n) => !mention.includes(n));
+    return {
+      target: "discord:#agent-ops",
+      payload: { text, mention, ...(groups.length ? { groups } : {}), ...(notPinged.length ? { not_pinged: notPinged } : {}) },
+    };
   },
   describe(_target, p) {
     const text = pick(p, POST_ALIASES);
     const pings = Array.isArray(p.mention) && p.mention.length ? nameList(p.mention) : "";
-    return withRest(
-      { lines: ["Posts to: #agent-ops", `Pings: ${pings || "no one"}`], blocks: text ? [{ title: "Post", text }] : [] },
-      p,
-      ["mention", ...pickKey(p, POST_ALIASES)],
-    );
+    const lines = ["Posts to: #agent-ops", `Pings: ${pings || "no one"}`];
+    if (Array.isArray(p.groups) && p.groups.length) lines.push(`For: ${nameList(p.groups)}`);
+    if (Array.isArray(p.not_pinged) && p.not_pinged.length) lines.push(`Not pinged (no Discord id): ${nameList(p.not_pinged)}`);
+    return withRest({ lines, blocks: text ? [{ title: "Post", text }] : [] }, p, ["mention", "groups", "not_pinged", ...pickKey(p, POST_ALIASES)]);
   },
   async execute(ctx, _d, { payload }) {
     const m = resolveMentions(ctx, payload.mention);

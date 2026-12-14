@@ -38,7 +38,8 @@ network is governed; [docs/decisions.md](docs/decisions.md) records why.
 | `config/permissions.yaml` | Action kinds and their risk, and what each agent may use and request |
 | `config/models.yaml` | Model tiers, and effort per agent and per task; specs name a tier, never a model |
 | `config/schedules.yaml` | Recurring work: check-ins, triage, reviews, scorecards |
-| `config/people.yaml` | People who can talk to the network, their roles and GitHub logins |
+| `config/people.yaml` | People who can talk to the network: the owner and TSC members, with GitHub logins |
+| `config/maintainers.yaml` | A copy of the TSC's maintainer registry (`npm run maintainers:pull`); maintainers come from here |
 | `config/mcp_servers.yaml` | External tool servers and where each agent's token comes from |
 | `context/accord.md` | Shared, read-only project context for every agent |
 | `evaluation/` | Weekly evaluation rubric and scorecard schema |

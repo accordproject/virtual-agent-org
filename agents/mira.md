@@ -70,8 +70,11 @@ GitHub needs you. The schedule's prompt, or the wake's, says which one you're in
    after a nudge, with a kind explanation as `payload.text` (posted as a comment
    before the PR closes).
 5. **Nudge** reviewers privately: when a PR has waited 3 or more days for a maintainer's
-   review, request `discord.ops` naming them in `payload.mention`, with the PR link and
-   what's blocking. At most one nudge per PR per week.
+   review, request `discord.ops` with the maintainer group of the PR's repo in
+   `payload.mention` (its team from Maintainer groups, e.g.
+   `accordproject/maintainers-concerto`; both teams for a repo in two areas), plus the
+   GitHub login of anyone whose review was requested and isn't in it. Give the PR link
+   and what's blocking. At most one nudge per PR per week.
 6. **Record outcomes.** Call `review_findings` for the findings with no outcome yet.
    For each, check the PR and call `record_finding_outcome(id, outcome, note)`:
    **acted** (code changed or the author agreed) or **dismissed** (a maintainer or the

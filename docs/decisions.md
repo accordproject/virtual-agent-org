@@ -1049,3 +1049,27 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
   the waiting sessions already over a week old stale.
 - A credential error from a session started before its agent's vault was replaced no
   longer alerts the owner (it compares the session's `vault_ids` with the agent's).
+
+**85. Maintainers come from the TSC's registry, and nudges go to the area's team** · RESOLVED (amends 17)
+
+- The TSC keeps the project's maintainer registry, `maintainers.yaml` in the
+  technical-steering-committee repo: areas, each with its repos, its GitHub team (such as
+  `maintainers-concerto`) and its maintainers. It is the source of truth for who
+  maintains what. `config/people.yaml` had kept a second list, which drifted from it.
+- `config/maintainers.yaml` is a copy of the registry, made by `npm run maintainers:pull`
+  with a header naming the registry commit. Compile and the tests read the copy, so they
+  run offline. A CI job (`maintainers`) fails while the copy is behind the registry; it
+  is separate from the tests, so a registry change does not fail unrelated PRs.
+- `people.yaml` now lists only the owner and TSC members. Compile adds every active
+  maintainer from the registry, matched by GitHub login, with the repos and areas they
+  maintain; someone only in the registry is added under the registry's name, which keys
+  their ids in `people.ids.yaml`. `people.yaml` may no longer give the maintainer role or
+  `maintains`. Emeritus maintainers are left out. As before, a listed person reaches the
+  network only once the owner adds their ids.
+- `discord.ops` takes a maintainer team in `mention` (`accordproject/maintainers-concerto`
+  or `maintainers-concerto`) and pings each of its maintainers who has a Discord id. The
+  card lists the team and anyone not pinged for want of an id. Mira's nudges name the
+  team of the PR's repo, so they reach the whole area. Not chosen: an @mention of the team
+  on GitHub, since nudges stay private.
+- The deploy workflow loads people's ids when `maintainers.yaml` changes, as it does for
+  `people.yaml`.

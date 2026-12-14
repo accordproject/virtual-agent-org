@@ -22,6 +22,7 @@ Fork the repo, run `npm ci && npm ci --prefix gateway`, then make it yours:
 | --- | --- |
 | `config/network.yaml` | `github.org`, `sandbox_repo`, `repos: []` for now, `current_phase: 0`, `schedules_enabled: false`, budgets, timezone |
 | `config/people.yaml` | Yourself (`role: owner`) and anyone else who may ask the network questions |
+| `config/maintainers.yaml` | Your maintainers by area, in the format of the Accord Project TSC's `maintainers.yaml`. Write it by hand, or point `MAINTAINERS_SOURCE` in `scripts/lib.ts` at your own registry and run `npm run maintainers:pull`. |
 | `config/people.ids.yaml` | Copy `config/people.ids.example.yaml`; add Discord and Telegram ids. Git-ignored. |
 | `config/discord.yaml` | Your announcements and private ops channel ids, or leave empty |
 | `context/accord.md` | Rename it for your project and rewrite it: mission, meetings, channels, KPI targets. Keep the `repos in scope` marker line; deploy fills it in. Update the path in `scripts/deploy.ts`. |
@@ -124,7 +125,7 @@ npm run people:ids -- --dry-run   # who has which ids
 npm run people:ids
 ```
 
-Run this before every gateway deploy that changes `people.yaml`, or people lose access.
+Run this before every gateway deploy that changes `people.yaml` or `maintainers.yaml`, or people lose access.
 
 ## 7. Deploy the agents
 

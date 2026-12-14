@@ -74,7 +74,8 @@ Matt writes British English. Keep messages plain and short.
 | `config/models.yaml` | Model tiers, and effort per agent and per task (decision 65); specs name a tier, never a model id |
 | `config/review.yaml` | How Mira reviews: areas, limits, tone, risk bands, path rules (decisions 35, 36) |
 | `config/schedules.yaml` | Schedules (cron, per-run budget, prompt): Managed Agents deployments, or run by the gateway when they name a task (decision 67) |
-| `config/people.yaml` | People, roles, maintained repos, GitHub logins |
+| `config/people.yaml` | People: the owner and TSC members, with GitHub logins |
+| `config/maintainers.yaml` | A copy of the TSC's maintainer registry, the source of truth for maintainers and their teams; `npm run maintainers:pull` refreshes it, never edit it here |
 | `config/people.ids.yaml` | Discord and Telegram ids by name; git-ignored, loaded into the `PEOPLE_IDS` secret |
 | `config/discord.yaml` | Channel ids the bot posts to |
 | `context/accord.md` | Shared read-only context, written to the shared memory store |
@@ -95,6 +96,7 @@ npm run deploy:agents       # sync agents, prompts, tools and schedules to Manag
 npm run gateway:deploy      # compile, then deploy the Worker
 npm run discord:commands    # re-register Discord slash commands
 npm run people:ids          # load config/people.ids.yaml into the gateway's PEOPLE_IDS secret
+npm run maintainers:pull    # copy the TSC's maintainer registry into config/maintainers.yaml
 npm run repo:add owner/name # check a repo's GitHub setup, then add it to network.yaml
 cd gateway && npm run migrate   # apply D1 migrations (remote)
 ```
@@ -106,6 +108,9 @@ only for a fork without the workflow, or when a run fails.
 - **Changed an agent spec, `_protocol.md`, a skill, `reports/`, models or schedules?** Run `deploy:agents`.
 - **Changed gateway code, `permissions.yaml` or `review.yaml`?** Run `gateway:deploy`. Do both when in doubt.
 - **Added a migration?** Run `cd gateway && npm run migrate` before `gateway:deploy`.
+- **Maintainers changed in the TSC registry?** Run `maintainers:pull`, then `compile`, and open a PR;
+  CI's maintainers check fails while the copy is behind. Ids for a new maintainer go in
+  `config/people.ids.yaml` under the registry's name.
 - **Changed someone's Discord or Telegram id?** Edit `config/people.ids.yaml`, then run
   `people:ids`. Never put ids in `people.yaml`; `npm test` rejects them.
 - **Added a repo?** `repo:add` edits `network.yaml`; after the PR merges, run `gateway:deploy`

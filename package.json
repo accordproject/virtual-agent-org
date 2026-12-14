@@ -13,6 +13,7 @@
     "discord:commands": "tsx scripts/discord-commands.ts",
     "gateway:deploy": "npm run compile && npm --prefix gateway run deploy",
     "people:ids": "tsx scripts/people-ids.ts",
+    "maintainers:pull": "tsx scripts/maintainers-pull.ts",
     "repo:add": "tsx scripts/repo-add.ts",
     "test": "npm run check && npm run test:scripts && npm --prefix gateway run typecheck && npm --prefix gateway test",
     "test:scripts": "tsx --test scripts/*.test.ts"
