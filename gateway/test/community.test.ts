@@ -92,6 +92,24 @@ describe("community metrics (decision 76)", () => {
     expect(stats.prior.time_to_first_response_days).toEqual({ n: 0, mean: null, median: null, p90: null });
   });
 
+  it("measures time to merge over merged human PRs, in the window each was opened (decision 91)", () => {
+    const merged = [
+      // Current window: 2 and 6 days; then a bot merge, a closed-unmerged PR and an open PR, all left out.
+      row(10, "alice", "2026-03-01T00:00:00Z", { merged_at: "2026-03-03T00:00:00Z", closed_at: "2026-03-03T00:00:00Z" }),
+      row(11, "bob", "2026-09-01T00:00:00Z", { merged_at: "2026-09-07T00:00:00Z", closed_at: "2026-09-07T00:00:00Z" }),
+      row(12, "dependabot", "2026-04-01T00:00:00Z", { bot: 1, merged_at: "2026-04-01T01:00:00Z", closed_at: "2026-04-01T01:00:00Z" }),
+      row(13, "carol", "2026-05-01T00:00:00Z", { state: "CLOSED", closed_at: "2026-05-04T00:00:00Z" }),
+      row(14, "dave", "2026-06-01T00:00:00Z", { state: "OPEN" }),
+      // Opened in the prior window, merged in the current one: counts in the prior window only.
+      row(15, "erin", "2025-11-01T00:00:00Z", { merged_at: "2025-12-01T00:00:00Z", closed_at: "2025-12-01T00:00:00Z" }),
+    ];
+    const s = communityStats(merged, new Date("2026-11-13T00:00:00Z"), new Date("2026-11-06T00:00:00Z")) as Record<string, any>;
+    expect(s.current.time_to_merge_days).toEqual({ n: 2, mean: 4, median: 4, p90: 5.6 });
+    expect(s.prior.time_to_merge_days).toEqual({ n: 1, mean: 30, median: 30, p90: 30 });
+    // Nothing merged in the period: an empty dist, never 0.
+    expect(s.period.time_to_merge_days).toEqual({ n: 0, mean: null, median: null, p90: null });
+  });
+
   it("takes the closure ratio over human-authored PRs", () => {
     expect(stats.current).toMatchObject({ prs_opened: 3, prs_closed: 2, pr_closure_ratio: 0.667 });
     expect(stats.prior).toMatchObject({ prs_opened: 2, prs_closed: 1, pr_closure_ratio: 0.5 });

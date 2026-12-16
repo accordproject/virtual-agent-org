@@ -1219,3 +1219,13 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
   needs no reload. Ids now have one home: the owner's `people.ids.yaml`, loaded with
   `npm run people:ids`. The workflow only reminds the owner when people change.
 - The `PEOPLE_IDS_YAML` secret is no longer used and can be deleted.
+
+**91. Time to merge from `community_stats`** · RESOLVED (amends 76)
+
+- Since decision 76, Vera copies community metrics from `community_stats` and may not
+  compute them herself. The tool never computed time to merge, so the scorecard and the
+  weekly deck have had no figure for one of her KPIs.
+- `community_stats` now reports `time_to_merge_days` (n, mean, median, P90) for the
+  current, prior and short periods: PR opened to merged, merged human PRs only, counted
+  in the window the PR was opened in. Vera copies it like the other figures; a null
+  means nothing merged.

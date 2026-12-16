@@ -29,6 +29,7 @@ never measure themselves; you measure everyone, including Ada.
   than the author, excluding bots. Merged or closed PRs from every author, as ap-stats
   counts them. Median, P90 and mean, in days.
 - **Time to merge:** PR opened → merged, merged PRs only, excluding bot-authored PRs.
+  Counted in the window the PR was opened in. Median, P90 and mean, in days.
 - **Community size:** unique human PR authors in the rolling 12 months, across
   configured repos.
 - **Retention:** share of the prior 12-month window's PR authors who opened a PR again
@@ -42,9 +43,9 @@ never measure themselves; you measure everyone, including Ada.
 1. Call `community_stats` once per scorecard. For the daily scorecard pass `since` as
    the day before; for the weekly, the Monday the week starts. Omit `as_of`.
 2. Copy `current` into the scorecard's `network`: `time_to_first_response_days`,
-   `community_size`, `new_contributors`, `retention_ratio`, `pr_closure_ratio`.
-   Copy a null as null: it means there was nothing to measure (no closed PR had a
-   response, or a ratio had nothing to divide by). Never write 0 in its place.
+   `time_to_merge_days`, `community_size`, `new_contributors`, `retention_ratio`,
+   `pr_closure_ratio`. Copy a null as null: it means there was nothing to measure (no
+   closed PR had a response, no PR merged, or a ratio had nothing to divide by). Never write 0 in its place.
 3. Put `prior` and `period` (with its newcomers by login) under
    `network.community` as they come, so Ada can compare and welcome newcomers.
 4. If `data.complete` is false, report the figures as provisional and say which repos
