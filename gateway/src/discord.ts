@@ -12,6 +12,25 @@ export function withLabel(text: string): string {
   return t.includes(AGENT_LABEL) ? t : `${t}\n\n-# ${AGENT_LABEL}`;
 }
 
+// "owner/repo#N", and a PR or issue URL written without https://, which Discord doesn't link.
+const GITHUB_REF = /(?<![\w./-])([A-Za-z0-9][A-Za-z0-9-]*)\/([A-Za-z0-9._-]+)#(\d+)\b/g;
+const BARE_GITHUB_URL = /(?<![\w./:-])github\.com\/([A-Za-z0-9][A-Za-z0-9-]*)\/([A-Za-z0-9._-]+)\/(?:pull|issues)\/(\d+)\b/g;
+const BARE_NUMBER = /(?<![\w./-])#(\d+)\b/g;
+
+/**
+ * Turns each "owner/repo#N" into a Discord link to the PR (GitHub redirects an
+ * issue's number), labelled "repo#N", with the angle brackets that stop a preview.
+ */
+export function linkGitHubRefs(text: string): string {
+  const link = (_m: string, owner: string, repo: string, n: string) => `[${repo}#${n}](<https://github.com/${owner}/${repo}/pull/${n}>)`;
+  return text.replace(GITHUB_REF, link).replace(BARE_GITHUB_URL, link);
+}
+
+/** The "#N" references that name no repo, so can't become links. */
+export function bareRefs(text: string): string[] {
+  return [...new Set([...text.matchAll(BARE_NUMBER)].map((m) => `#${m[1]}`))];
+}
+
 /**
  * Splits a post into Discord-sized messages. `mentionIds` are the only people
  * who can be pinged: they lead the first message, and nothing in the agent's

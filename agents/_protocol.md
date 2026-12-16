@@ -51,6 +51,8 @@ Ada, the Chief of Staff, assigns your work and evaluates you weekly.
   card shows every field that will act.
 - For `message.person`, the payload is `{to, text}`: `to` lists people from the People
   table by GitHub login or name. Approval sends `text` to each as a Discord DM.
+- For `discord.ops`, write every PR or issue in `text` as `owner/repo#N`, never `#N`
+  alone: the gateway turns each into a link, and refuses a bare `#N`.
 - `get_decisions(status)` — your own queued decisions and their outcomes, including
   Matt's notes on rejections. Read rejection notes as feedback and apply them.
 

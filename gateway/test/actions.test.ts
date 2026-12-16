@@ -203,6 +203,14 @@ describe("validating other kinds", () => {
     expect(validateAction(ctx, "discord.ops", "x", { text: "Hi", mention: ["mttrbrts", "alikhan"], exclude: ["alikhan"] }).payload.mention).toEqual(["Matt Roberts"]);
   });
 
+  it("discord.ops: refuses a bare #N, which can't become a link, and accepts owner/repo#N", () => {
+    const { ctx } = testCtx();
+    expect(problems(ctx, "discord.ops", "x", { text: "Waiting: #1603 and concerto #1601. See #agent-ops", mention: ["alikhan"] })).toEqual([
+      "Name the repo for #1603, #1601: write each as owner/repo#N, so it becomes a link on Discord",
+    ]);
+    expect(problems(ctx, "discord.ops", "x", { text: "Waiting: accordproject/concerto#1603, https://github.com/a/b/pull/1#issuecomment-2", mention: ["alikhan"] })).toEqual([]);
+  });
+
   it("message.person: recipients must be people in people.yaml, and become the target", () => {
     const { ctx } = testCtx();
     expect(validateAction(ctx, "message.person", "Diana Lease", { to: "alikhan", text: "Agenda" })).toEqual({ target: "Ali Khan", payload: { to: ["Ali Khan"], text: "Agenda" } });
