@@ -381,11 +381,16 @@ describe("github.release_draft (decision 88)", () => {
     });
     expect(problems(ctx, "github.release_draft", PR, { tag: "next", sha: "xyz", draft: false })).toEqual([
       "target must be the repo alone, without a PR or issue number",
-      "payload.tag must be a version such as v1.2.3 or 1.2.3, matching the repo's earlier tags",
+      "payload.tag must be v and a version, such as v1.2.3",
       "payload.body is required",
       "payload.sha must be a commit sha of at least 7 characters",
       "unknown payload field draft: remove it",
     ]);
+  });
+
+  it("refuses a tag without the v prefix", () => {
+    const { ctx } = testCtx();
+    expect(problems(ctx, "github.release_draft", REPO, { tag: "3.1.0", body: NOTES, sha: MAIN })).toEqual(["payload.tag must be v and a version, such as v1.2.3"]);
   });
 
   it("makes a draft at the reviewed commit without a card, and pings the repo's maintainers", async () => {
