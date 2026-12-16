@@ -1264,3 +1264,19 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
   with what's blocking it.
 - Not chosen: guessing the repo for a bare `#N`; asking agents to write full URLs, which
   Discord would preview, one card per PR.
+
+**94. Felix's release notes read as release notes, and tags start with `v`** · RESOLVED (amends 88)
+
+- Felix's drafts listed the changes by type and nothing more, and copied each repo's
+  tag style, so a repo with unprefixed tags got unprefixed versions.
+- The notes now open with a short summary of what the release is about and whether
+  upgrading needs work, then `## Highlights`: the one to three changes users most want
+  to know about, each with a paragraph and, where it helps, a short code sample. A
+  breaking change gets a before and after sample. The lists by type, new contributors
+  and the full changelog link follow as before.
+- Code samples come from the code at the release's commit, which Felix reads in his
+  sandbox; a sample he can't check against the code is left out.
+- Tags and release names are always `v` and the version (`v1.2.3`). The gateway
+  refuses a `github.release_draft` tag without the `v`.
+- Not chosen: the gateway checking the notes' structure, which would refuse a small
+  fix release with nothing to highlight.

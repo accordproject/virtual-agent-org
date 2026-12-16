@@ -386,8 +386,8 @@ const githubRelease: ActionSpec = {
 
 // ---- release proposals (decision 88) --------------------------------------------------
 
-/** A release version tag: 1.2.3 or v1.2.3, optionally with a pre-release suffix. */
-const RELEASE_TAG = /^v?\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
+/** A release version tag: v1.2.3, optionally with a pre-release suffix. Always v-prefixed. */
+const RELEASE_TAG = /^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 
 /**
  * Why a draft release can't be created now, or [] when it can (decision 88): the default
@@ -427,7 +427,7 @@ const githubReleaseDraft: ActionSpec = {
     const f = new Fields(payload);
     const ref = repoTarget(ctx, target, f.problems, "none");
     const tag = f.text("tag", { required: true });
-    if (tag && !RELEASE_TAG.test(tag)) f.problems.push("payload.tag must be a version such as v1.2.3 or 1.2.3, matching the repo's earlier tags");
+    if (tag && !RELEASE_TAG.test(tag)) f.problems.push("payload.tag must be v and a version, such as v1.2.3");
     const name = f.text("name", { max: 200 });
     const body = f.text("body", { required: true, aliases: NOTES_ALIASES.slice(1), max: 125_000 });
     const sha = f.sha("sha");
