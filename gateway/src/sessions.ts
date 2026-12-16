@@ -7,7 +7,7 @@ import { agentByManagedId } from "./config";
 import { cap, outOfSubrequests, type Ctx } from "./context";
 import { wakeAda } from "./followUp";
 import { noteAuthFailure } from "./health";
-import { mcpGithubWrite, recordGithubWrite, standingReason } from "./githubWrites";
+import { mcpGithubWrite, recordGithubWrite, writeReason } from "./githubWrites";
 import { costCents, messageText, sessionAgentId, sessionModel, sessionTokens, type SessionEvent } from "./managed";
 import { ToolDenied, ToolError, handleTool } from "./tools";
 
@@ -289,11 +289,12 @@ async function handleEvent(
       }
       // C-7: only an agent's own GitHub MCP calls are writes; built-in sandbox tools
       // (bash, read, write …) are not. One the permission policy allowed outright has
-      // no decision: a reviewer request is gateway-internal with that reason, and any
+      // no decision: a reviewer request, or Mira's one comment on a PR whose failed CI
+      // she was woken for (decision 86), is gateway-internal with that reason, and any
       // other is flagged. One held for confirmation is recorded when the owner
       // approves it (executeDecision), so a rejected call is never counted.
       const write = mcp && e.evaluated_permission !== "deny" ? mcpGithubWrite(e) : null;
-      if (write) await recordGithubWrite(ctx, { agent, sessionId, eventId: e.id, decision: null, internal: standingReason(write), ...write });
+      if (write) await recordGithubWrite(ctx, { agent, sessionId, eventId: e.id, decision: null, internal: await writeReason(ctx, sessionId, write), ...write });
       return;
     }
 

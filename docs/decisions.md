@@ -1073,3 +1073,16 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
   on GitHub, since nudges stay private.
 - The deploy workflow loads people's ids when `maintainers.yaml` changes, as it does for
   `people.yaml`.
+
+**86. Mira's failed-CI comments are recorded with a reason** · RESOLVED (amends 63)
+
+- Decision 63 lets Mira comment once, with her own GitHub tools, on a PR whose CI a
+  person's change broke. The gateway had no reason for such a comment, so each one was
+  recorded as a public action without a decision id, the gate measure for leaving
+  Phase 1. Eight of the nine flagged writes from 2 to 15 December 2026 were comments.
+- A comment Mira posts in a session started by a failed-CI wake, on that wake's PR, is
+  now recorded as gateway-internal with the reason "CI comment". Only the first in the
+  session counts; a second comment, or one on any other PR or issue, stays flagged.
+- `ui_get`, a read tool of the GitHub MCP server, is no longer counted as a write.
+- Not chosen: posting CI comments through `github.comment` as the project bot, which
+  would need an approval card or a new `auto` kind; checking flagged writes by hand.
