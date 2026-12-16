@@ -271,7 +271,7 @@ export const TOOLS = {
     owner: "vera",
     description:
       "Community metrics for the repos in scope, computed by the gateway from every PR of the last 24 months (the ap-stats method): " +
-      "time to first response (days: n, mean, median, P90), community size, new contributors, retention and PR closure ratio, " +
+      "time to first response and time to merge (days: n, mean, median, P90), community size, new contributors, retention and PR closure ratio, " +
       "for the 12 months to as_of and the 12 months before, plus an optional short period with its newcomers by name. " +
       "Also says how fresh the data is and whether the history is complete. Read-only.",
     input_schema: {
