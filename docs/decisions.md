@@ -1181,3 +1181,25 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
   maintainers' approvals off.
 - Not chosen: maintainers approving high risk, which keeps releases, permissions and
   spending with the owner; approvals for every TSC member, who don't maintain the repos.
+
+**90. Nudges reach the area's maintainers, and only them** · RESOLVED (amends 85)
+
+- The registry, its copy and the GitHub teams agreed, but nudges still went wrong.
+  Mira adds anyone whose review was requested, and on template-playground and
+  template-engine that is the parent team `accordproject/maintainers` and someone who
+  isn't a maintainer yet. Neither can be pinged, and one name that can't be pinged made
+  the gateway refuse the whole nudge.
+- `discord.ops` now lists anyone it can't ping under "Not pinged", as it already did for
+  a team's members without a Discord id. It refuses only when it can ping no one. Mira
+  adds only requested reviewers listed under People, and no team but the area's.
+- A team's ping leaves out the owner, who sees every card, and anyone in
+  `payload.exclude`; Mira puts the PR's author there. The card lists who was left out.
+  The owner, named alone, is still pinged.
+- A stored request keeps the people named (`named`) apart from the teams, so the check
+  before it runs expands the teams afresh: someone who left a team since is not pinged.
+- `npm run codeowners` sets a repo's code owners to the GitHub teams of its areas in the
+  registry, instead of copying the owners its `*` rule names. A repo in no area keeps
+  its owners. template-playground's then go to `maintainers-templates` and
+  `maintainers-frontend`.
+- Not chosen: refusing a nudge that names someone who can't be pinged; leaving review
+  requests as they are.

@@ -361,11 +361,23 @@ describe("#agent-ops pings", () => {
     expect(fakes.ops).toEqual([{ text: "PR #3 has waited 4 days for review", ids: ["223456789012345678", "123456789012345678"] }]);
   });
 
-  it("refuses to ping anyone without a Discord id in people.yaml", async () => {
+  it("lists anyone without a Discord id as not pinged, and refuses when no one can be pinged", async () => {
     const { ctx, fakes } = makeTestCtx({ dryRun: false });
-    await expect(ping(ctx, ["alikhan", "stranger"])).rejects.toThrow(/stranger/);
-    expect(fakes.ops).toHaveLength(0);
-    expect(await ctx.db.getDecision("D-1")).toBeNull();
+    await ping(ctx, ["alikhan", "stranger"]);
+    expect(fakes.sent[0].text).toContain("Not pinged (no Discord id): stranger");
+    expect(await approve(ctx, "D-1")).toBe("D-1: Posted to #agent-ops pinging Ali Khan");
+    await expect(ping(ctx, ["stranger"])).rejects.toThrow(/Can't ping anyone: stranger/);
+    expect(await ctx.db.getDecision("D-2")).toBeNull();
+  });
+
+  it("shows on the card who a team's ping leaves out", async () => {
+    const { ctx, fakes } = makeTestCtx({ dryRun: false });
+    await handleTool(ctx, "mira", "s", "request_action", {
+      kind: "discord.ops", target: "discord:#agent-ops", summary: "Nudge reviewers", rationale: "r", risk: "low",
+      payload: { text: "PR #3 has waited 4 days for review", mention: ["maintainers-concerto"], exclude: ["janedoe"] },
+    });
+    expect(fakes.sent[0].text).toContain("Pings: Ali Khan");
+    expect(fakes.sent[0].text).toContain("Left out (author or owner): Jane Doe");
   });
 
   it("is low risk, so it can be approved from Discord", async () => {

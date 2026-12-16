@@ -134,15 +134,20 @@ describe("validating other kinds", () => {
     ]);
   });
 
-  it("discord.ops: everyone pinged is in people.yaml with a Discord id", () => {
+  it("discord.ops: pings people with a Discord id, lists the rest, and refuses only when it can ping no one", () => {
     const { ctx } = testCtx();
     expect(validateAction(ctx, "discord.ops", "x", { text: "Please review", mention: ["@alikhan", "jane doe", "janedoe"] }).payload).toEqual({
       text: "Please review",
       mention: ["Ali Khan", "Jane Doe"],
     });
+    // A requested reviewer who isn't a maintainer, or a team that isn't an area's, doesn't stop the nudge (decision 90).
+    expect(validateAction(ctx, "discord.ops", "x", { text: "Please review", mention: ["alikhan", "stranger", "accordproject/maintainers"] }).payload).toEqual({
+      text: "Please review",
+      mention: ["Ali Khan"],
+      not_pinged: ["stranger", "accordproject/maintainers"],
+    });
     expect(problems(ctx, "discord.ops", "x", { text: "Hi", mention: ["samlee", "stranger"] })).toEqual([
-      "Can't ping samlee: not in people.yaml or the maintainer registry with a Discord id",
-      "Can't ping stranger: not in people.yaml or the maintainer registry with a Discord id",
+      "Can't ping anyone: Sam Lee, stranger not in people.yaml or the maintainer registry with a Discord id",
     ]);
   });
 
@@ -152,14 +157,50 @@ describe("validating other kinds", () => {
     expect(first).toEqual({
       text: "Please review",
       mention: ["Ali Khan", "Jane Doe"],
+      named: ["Ali Khan"],
       groups: ["accordproject/maintainers-concerto"],
       not_pinged: ["Sam Lee", "gone-login"],
     });
     // The gateway checks a stored request again before running it.
     expect(validateAction(ctx, "discord.ops", "x", first).payload).toEqual(first);
     expect(problems(ctx, "discord.ops", "x", { text: "Hi", mention: ["accordproject/maintainers-apap"] })).toEqual([
-      "Can't ping accordproject/maintainers-apap: none of its maintainers has a Discord id",
+      "Can't ping anyone: Sam Lee not in people.yaml or the maintainer registry with a Discord id",
     ]);
+  });
+
+  it("discord.ops: someone who left a team after the request isn't pinged when it runs", () => {
+    const { ctx } = testCtx();
+    const first = validateAction(ctx, "discord.ops", "x", { text: "Please review", mention: ["maintainers-concerto"] }).payload;
+    expect(first.mention).toEqual(["Ali Khan", "Jane Doe"]);
+    const groups = (ctx.network.maintainer_groups ?? []).map((g) => (g.area === "concerto" ? { ...g, maintainers: ["janedoe"] } : g));
+    ctx.network = { ...ctx.network, maintainer_groups: groups };
+    expect(validateAction(ctx, "discord.ops", "x", first).payload).toEqual({
+      text: "Please review",
+      mention: ["Jane Doe"],
+      named: [],
+      groups: ["accordproject/maintainers-concerto"],
+    });
+    // A request stored before `named` existed keeps the people its `mention` names.
+    expect(validateAction(ctx, "discord.ops", "x", { text: "Hi", mention: ["Ali Khan"], groups: ["accordproject/maintainers-concerto"] }).payload.mention).toEqual(["Ali Khan", "Jane Doe"]);
+  });
+
+  it("discord.ops: a team's ping leaves out the PR's author and the owner", () => {
+    const people = (NETWORK.people ?? []).map((p) => (p.github === "mttrbrts" ? { ...p, discord: "323456789012345678" } : p));
+    const groups = (NETWORK.maintainer_groups ?? []).map((g) => (g.area === "concerto" ? { ...g, maintainers: [...g.maintainers, "mttrbrts"] } : g));
+    const { ctx } = testCtx({ network: { ...NETWORK, action_kinds: ALL_KINDS, people, maintainer_groups: groups } });
+    const p = validateAction(ctx, "discord.ops", "x", { text: "Please review", mention: ["maintainers-concerto"], exclude: ["@alikhan"] }).payload;
+    expect(p).toEqual({
+      text: "Please review",
+      mention: ["Jane Doe"],
+      named: [],
+      groups: ["accordproject/maintainers-concerto"],
+      exclude: ["alikhan"],
+      not_pinged: ["Sam Lee", "gone-login"],
+      left_out: ["Ali Khan", "Matt Roberts"],
+    });
+    expect(validateAction(ctx, "discord.ops", "x", p).payload).toEqual(p);
+    // The owner, named on his own, is still pinged; the author never is.
+    expect(validateAction(ctx, "discord.ops", "x", { text: "Hi", mention: ["mttrbrts", "alikhan"], exclude: ["alikhan"] }).payload.mention).toEqual(["Matt Roberts"]);
   });
 
   it("message.person: recipients must be people in people.yaml, and become the target", () => {
@@ -256,7 +297,7 @@ describe("execution checks the stored request again", () => {
     const { ctx, fakes } = testCtx({ dryRun: false });
     const d = await queued(ctx, "discord.ops", "x", { text: "Please review", mention: ["alikhan"] }, "low");
     ctx.network = { ...ctx.network, people: (ctx.network.people ?? []).filter((p) => p.github !== "alikhan") };
-    expect(await executeDecision(ctx, d)).toMatchObject({ ok: false, result: expect.stringMatching(/Can't ping Ali Khan/) });
+    expect(await executeDecision(ctx, d)).toMatchObject({ ok: false, result: expect.stringMatching(/Can't ping anyone: Ali Khan/) });
     expect(fakes.ops).toHaveLength(0);
   });
 

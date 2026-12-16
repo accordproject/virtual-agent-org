@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BEGIN, END, KEEP_OWNED, block, plan, spellings, unsupported } from "./codeowners";
+import { BEGIN, END, KEEP_OWNED, block, plan, registryOwners, spellings, unsupported } from "./codeowners";
 import { loadAll } from "./lib";
 import { DEFAULT_REVIEW, matching, riskBand } from "../gateway/src/review";
 
@@ -124,4 +124,21 @@ test("codeowners keeps an owner on everything the gateway rates high risk inside
   assert.ok(checked > 300, `only ${checked} paths checked`);
   // And the folders' own docs and tests stay without an owner.
   for (const path of ["docs/guide.md", "test/a.test.js", "packages/core/test/fixtures/a.json", "website/index.md"]) assert.deepEqual(ownersOf(p.after, path), [], path);
+});
+
+test("codeowners sets the owners to the repo's registry teams, and keeps them for a repo in no area", () => {
+  const cfg = { maintainers: { areas: { templates: { team: "maintainers-templates", repos: ["template-playground"] }, frontend: { team: "maintainers-frontend", repos: ["template-playground", "techdocs"] } } } };
+  const teams = registryOwners(cfg, "accordproject/template-playground");
+  assert.deepEqual(teams, ["@accordproject/maintainers-templates", "@accordproject/maintainers-frontend"]);
+  assert.deepEqual(registryOwners(cfg, "accordproject/demo-template"), []);
+  const p = plan(".github/CODEOWNERS", "# owners\n* @accordproject/maintainers @someone\n", LOW, teams);
+  assert.equal(p.status, "change");
+  if (p.status !== "change") return;
+  assert.ok(p.after.startsWith("# owners\n* @accordproject/maintainers-templates @accordproject/maintainers-frontend\n"));
+  assert.ok(!p.after.includes("@someone"));
+  assert.ok(p.after.includes("CODEOWNERS @accordproject/maintainers-templates @accordproject/maintainers-frontend"));
+  assert.deepEqual(plan(".github/CODEOWNERS", p.after, LOW, teams), { status: "current", path: ".github/CODEOWNERS" });
+  // A repo in no area keeps the owners its `*` rule names.
+  const kept = plan("CODEOWNERS", "* @someone\n", LOW, []);
+  assert.ok(kept.status === "change" && kept.after.includes("CODEOWNERS @someone"));
 });

@@ -822,36 +822,65 @@ const discordOps: ActionSpec = {
   validate(ctx, _target, payload) {
     const f = new Fields(payload);
     const text = f.text("text", { required: true, aliases: POST_ALIASES.slice(1), max: 20_000 });
+    // Who to ping (decision 90): people by GitHub login or name, and maintainer groups (a
+    // team in the TSC registry), which ping each of their maintainers who has a Discord id.
+    // Anyone who can't be pinged is listed on the card instead, so a nudge still goes out.
+    // `exclude` names people never to ping, such as the PR's author; the owner is left out
+    // of groups, since the owner sees every card anyway.
+    //
+    // When the gateway checks a stored request again before running it, `named` holds the
+    // people asked for by name and `groups` the teams, so groups are expanded afresh and
+    // someone who has left a team is no longer pinged. A request stored before `named`
+    // existed keeps its `mention` list. `not_pinged` and `left_out` are worked out again.
+    f.names("not_pinged");
+    f.names("left_out");
+    const exclude = f.names("exclude");
+    const given = f.names("mention");
+    const asked = [...(payload.named !== undefined ? f.names("named") : given), ...f.names("groups")];
+    const excluded = exclude.map((x) => x.toLowerCase());
+    const isExcluded = (login: string, p?: Person) =>
+      excluded.includes(login.toLowerCase()) || (!!p && (excluded.includes(p.name.toLowerCase()) || excluded.includes(p.github?.toLowerCase() ?? "")));
     const mention: string[] = [];
-    // A maintainer group (a team in the TSC registry) pings each of its maintainers who has
-    // a Discord id; the rest are listed on the card, so a nudge still reaches the area.
+    const named: string[] = [];
     const groups: string[] = [];
     const unreachable: string[] = [];
-    // `groups` and `not_pinged` come back when the gateway checks a stored request again
-    // before running it: groups are expanded afresh, so registry changes apply.
-    f.names("not_pinged");
-    for (const who of [...f.names("mention"), ...f.names("groups")]) {
+    const leftOut: string[] = [];
+    const add = (list: string[], v: string) => {
+      if (!list.includes(v)) list.push(v);
+    };
+    for (const who of asked) {
       const g = findGroup(ctx, who);
       if (g) {
-        const members = g.maintainers.map((login) => ({ login, p: findPerson(ctx, login) }));
-        if (!members.some((m) => m.p?.discord)) f.problems.push(`Can't ping ${g.team}: none of its maintainers has a Discord id`);
-        for (const { login, p } of members) {
-          if (p?.discord) {
-            if (!mention.includes(p.name)) mention.push(p.name);
-          } else if (!unreachable.includes(p?.name ?? login)) unreachable.push(p?.name ?? login);
+        add(groups, g.team);
+        for (const login of g.maintainers) {
+          const p = findPerson(ctx, login);
+          if (isExcluded(login, p) || p?.roles.includes("owner")) add(leftOut, p?.name ?? login);
+          else if (p?.discord) add(mention, p.name);
+          else add(unreachable, p?.name ?? login);
         }
-        if (!groups.includes(g.team)) groups.push(g.team);
         continue;
       }
       const p = findPerson(ctx, who);
-      if (!p?.discord) f.problems.push(`Can't ping ${who}: not in people.yaml or the maintainer registry with a Discord id`);
-      else if (!mention.includes(p.name)) mention.push(p.name);
+      if (isExcluded(who, p)) add(leftOut, p?.name ?? who);
+      else if (p?.discord) {
+        add(mention, p.name);
+        add(named, p.name);
+      } else add(unreachable, p?.name ?? who);
     }
-    f.done();
     const notPinged = unreachable.filter((n) => !mention.includes(n));
+    const notLeft = leftOut.filter((n) => !mention.includes(n));
+    if (!mention.length && notPinged.length) f.problems.push(`Can't ping anyone: ${notPinged.join(", ")} not in people.yaml or the maintainer registry with a Discord id`);
+    f.done();
     return {
       target: "discord:#agent-ops",
-      payload: { text, mention, ...(groups.length ? { groups } : {}), ...(notPinged.length ? { not_pinged: notPinged } : {}) },
+      payload: {
+        text,
+        mention,
+        ...(groups.length ? { named, groups } : {}),
+        ...(exclude.length ? { exclude } : {}),
+        ...(notPinged.length ? { not_pinged: notPinged } : {}),
+        ...(notLeft.length ? { left_out: notLeft } : {}),
+      },
     };
   },
   describe(_target, p) {
@@ -860,7 +889,8 @@ const discordOps: ActionSpec = {
     const lines = ["Posts to: #agent-ops", `Pings: ${pings || "no one"}`];
     if (Array.isArray(p.groups) && p.groups.length) lines.push(`For: ${nameList(p.groups)}`);
     if (Array.isArray(p.not_pinged) && p.not_pinged.length) lines.push(`Not pinged (no Discord id): ${nameList(p.not_pinged)}`);
-    return withRest({ lines, blocks: text ? [{ title: "Post", text }] : [] }, p, ["mention", "groups", "not_pinged", ...pickKey(p, POST_ALIASES)]);
+    if (Array.isArray(p.left_out) && p.left_out.length) lines.push(`Left out (author or owner): ${nameList(p.left_out)}`);
+    return withRest({ lines, blocks: text ? [{ title: "Post", text }] : [] }, p, ["mention", "named", "groups", "exclude", "not_pinged", "left_out", ...pickKey(p, POST_ALIASES)]);
   },
   async execute(ctx, _d, { payload }) {
     const m = resolveMentions(ctx, payload.mention);
