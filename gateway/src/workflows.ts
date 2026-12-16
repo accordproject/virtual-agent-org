@@ -8,6 +8,8 @@ const HOSTED_RUNNER = /^(ubuntu|windows|macos)-[\w.-]+$/i;
 
 interface Job {
   "runs-on"?: unknown;
+  /** A reusable workflow the job calls instead of running steps. */
+  uses?: unknown;
   strategy?: { matrix?: Record<string, unknown> & { include?: Record<string, unknown>[] } };
 }
 
@@ -54,15 +56,27 @@ function triggers(wf: Workflow): string[] {
 /**
  * What in a workflow file breaks decision 20's premise that approving a fork PR's
  * CI is safe: pull_request_target triggers and runners that aren't GitHub-hosted.
- * A runner that can't be worked out statically is reported for checking by hand.
+ * A runner that can't be worked out statically is reported for checking by hand, and
+ * so is a reusable workflow from another repo that a pull request can start, since its
+ * jobs and runners aren't read.
  */
 export function workflowRisks(text: string): string[] {
   const wf = parseWorkflow(text);
   if (!wf) return ["could not parse the workflow; check it by hand"];
   const risks: string[] = [];
-  if (triggers(wf).includes("pull_request_target")) risks.push("uses pull_request_target");
+  const on = triggers(wf);
+  if (on.includes("pull_request_target")) risks.push("uses pull_request_target");
+  const forPrs = on.some((t) => t.startsWith("pull_request"));
   for (const [name, job] of Object.entries(wf.jobs ?? {})) {
-    if (!job?.["runs-on"]) continue; // reusable workflow call
+    if (job?.uses !== undefined) {
+      // A reusable workflow in this repo is in .github/workflows, so it is checked as a
+      // file of its own. One in another repo isn't read, so its runners are unknown:
+      // that matters when a PR starts it, not for a scheduled job such as the org's stale.yml.
+      const uses = String(job.uses).trim();
+      if (forPrs && !uses.startsWith("./")) risks.push(`job ${name} calls ${uses}, a workflow in another repo whose runners aren't checked; check it by hand`);
+      continue;
+    }
+    if (!job?.["runs-on"]) continue;
     const labels = runnerLabels(job);
     if (!labels) risks.push(`job ${name} picks its runner from an expression; check it by hand`);
     else {
