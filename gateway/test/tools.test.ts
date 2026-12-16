@@ -494,6 +494,46 @@ describe("read_audit (decision 47)", () => {
       ]);
     });
 
+    it("Mira's first comment on the PR whose failed CI woke her is gateway-internal; others are flagged (decision 86)", async () => {
+      const { ctx, fakes } = setup();
+      fakes.sessions.sesn_ci = { id: "sesn_ci", status: "idle", agent: { id: "agent_mira" }, stop_reason: { type: "requires_action" } };
+      await ctx.db.upsertSession({ id: "sesn_ci", agent: "mira", origin: "github" });
+      await ctx.db.queueWake({ trigger: "ci_failed", target: "accordproject/concerto#12", sha: "abc1234", agent: "mira" });
+      const [wake] = await ctx.db.dueWakes(1);
+      await ctx.db.startWake(wake.id, "sesn_ci");
+      const comment = (id: string, repo: string, n: number) => ({
+        id, type: "agent.mcp_tool_use", name: "add_issue_comment", mcp_server_name: "github", evaluated_permission: "allow",
+        input: { owner: "accordproject", repo, issue_number: n, body: "CI fails in the lint job." },
+      });
+      fakes.events.sesn_ci = [comment("e1", "Concerto", 12), comment("e2", "concerto", 12), comment("e3", "concerto", 13)];
+      await processSession(ctx, "sesn_ci");
+      const r = await writes(ctx);
+      expect(r.github_writes).toHaveLength(3);
+      expect(r.github_writes[0]).toMatchObject({ tool: "add_issue_comment", decision: "gateway-internal", reason: "CI comment", args: { number: 12 } });
+      expect(r.github_writes[0].flagged).toBeUndefined();
+      // A second comment, or one on another PR, has no rule.
+      expect(r.github_writes[1]).toMatchObject({ decision: null, flagged: "no decision and no gateway reason", args: { number: 12 } });
+      expect(r.github_writes[2]).toMatchObject({ decision: null, flagged: "no decision and no gateway reason", args: { number: 13 } });
+    });
+
+    it("a comment from a session no failed-CI wake started stays flagged", async () => {
+      const { ctx, fakes } = setup();
+      fakes.sessions.sesn_rv = { id: "sesn_rv", status: "idle", agent: { id: "agent_mira" }, stop_reason: { type: "requires_action" } };
+      await ctx.db.upsertSession({ id: "sesn_rv", agent: "mira", origin: "github" });
+      await ctx.db.queueWake({ trigger: "review", target: "accordproject/concerto#12", sha: "abc1234", agent: "mira" });
+      const [wake] = await ctx.db.dueWakes(1);
+      await ctx.db.startWake(wake.id, "sesn_rv");
+      fakes.events.sesn_rv = [
+        { id: "e1", type: "agent.mcp_tool_use", name: "add_issue_comment", mcp_server_name: "github", evaluated_permission: "allow", input: { owner: "accordproject", repo: "concerto", issue_number: 12, body: "Hi" } },
+        { id: "e2", type: "agent.mcp_tool_use", name: "ui_get", mcp_server_name: "github", evaluated_permission: "allow", input: { owner: "accordproject", repo: "concerto", method: "x" } },
+      ];
+      await processSession(ctx, "sesn_rv");
+      const r = await writes(ctx);
+      // ui_get only reads, so it is no write at all.
+      expect(r.github_writes).toHaveLength(1);
+      expect(r.github_writes[0]).toMatchObject({ tool: "add_issue_comment", decision: null, flagged: "no decision and no gateway reason" });
+    });
+
     it("built-in sandbox tools are not GitHub writes, allowed or confirmed", async () => {
       const { ctx, fakes } = setup();
       fakes.sessions.sesn_m = { id: "sesn_m", status: "idle", agent: { id: "agent_mira" }, stop_reason: { type: "requires_action" } };

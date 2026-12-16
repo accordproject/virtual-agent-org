@@ -637,6 +637,23 @@ export class Db {
       .run();
   }
 
+  /** The wake a session was started for, or null when a wake didn't start it. */
+  async wakeOfSession(sessionId: string): Promise<Pick<Wake, "trigger" | "target" | "sha"> | null> {
+    return this.db
+      .prepare("SELECT trigger, target, sha FROM github_wakes WHERE session_id = ? AND status = 'started' LIMIT 1")
+      .bind(sessionId)
+      .first<Pick<Wake, "trigger" | "target" | "sha">>();
+  }
+
+  /** How many GitHub writes a session has made that the gateway recorded with this reason. */
+  async writesWithReason(sessionId: string, reason: string): Promise<number> {
+    const r = await this.db
+      .prepare("SELECT COUNT(*) AS n FROM audit WHERE session_id = ? AND event_type = 'github.write' AND json_extract(detail, '$.reason') = ?")
+      .bind(sessionId, reason)
+      .first<{ n: number }>();
+    return r?.n ?? 0;
+  }
+
   async startWake(id: number, sessionId: string) {
     await this.db.prepare("UPDATE github_wakes SET status = 'started', session_id = ? WHERE id = ?").bind(sessionId, id).run();
   }
