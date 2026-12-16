@@ -391,6 +391,23 @@ export class GitHub {
     return this.call("POST", `/repos/${r.owner}/${r.repo}/actions/runs/${runId}/rerun-failed-jobs`);
   }
 
+  /** Whether a tag exists. GitHub answers 404 for a missing ref. */
+  async tagExists(r: RepoRef, tag: string): Promise<boolean> {
+    try {
+      await this.call("GET", `/repos/${r.owner}/${r.repo}/git/ref/tags/${encodePath(tag)}`);
+      return true;
+    } catch (e) {
+      if (e instanceof Error && / 404 /.test(e.message)) return false;
+      throw e;
+    }
+  }
+
+  /** The repo's draft releases (drafts are among the 30 newest releases). */
+  async draftReleases(r: RepoRef): Promise<{ tag_name: string; html_url: string }[]> {
+    const all = await this.call<{ tag_name: string; html_url: string; draft: boolean }[]>("GET", `/repos/${r.owner}/${r.repo}/releases?per_page=30`);
+    return all.filter((x) => x.draft).map(({ tag_name, html_url }) => ({ tag_name, html_url }));
+  }
+
   release(r: RepoRef, p: { tag: string; name?: string; body?: string; target?: string; draft?: boolean }) {
     return this.call<{ html_url: string }>("POST", `/repos/${r.owner}/${r.repo}/releases`, {
       tag_name: p.tag,

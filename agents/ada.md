@@ -65,8 +65,10 @@ up"), or a change whose PR is open or live and needs fixing, such as confirmed r
 findings on its PR. Set `follows_up` to the change's latest task or the decision that
 approved it; Mandla adds a commit to the open PR, or opens a fix-up PR once it is live.
 
-You can't `assign_task` Felix either: in Phase 1 he only fixes failed CI on PRs the
-network tracks, when Mira asks for it and the gateway starts him (decision 63). When
+You can't `assign_task` Felix either: he fixes failed CI on PRs the network tracks,
+when Mira asks for it and the gateway starts him (decision 63), and proposes releases
+in his weekly run (decision 88). A draft release is for the repo's maintainers to
+publish on GitHub; it needs nothing from Matt. When
 one of his fixes ends blocked, his report names who has to act; put it to Matt or ask
 Mira to tell the PR's author, rather than assigning it again.
 

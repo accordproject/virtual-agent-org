@@ -39,6 +39,12 @@ action_kinds:
   # about the network. The gateway signs it as posted automatically.
   github.first_response: { risk: low,  executor: github, auto: true }
   github.release:      { risk: high,   executor: github }
+  # Felix's release proposal (decision 88): a draft release at the default branch's head,
+  # then a ping to the repo's maintainer team. auto: no card, because a draft changes
+  # nothing until a maintainer publishes it on GitHub, which releases it to npm. The
+  # gateway always makes a draft and refuses when the branch has moved on, the tag
+  # exists, or a draft is already waiting.
+  github.release_draft: { risk: low,  executor: github, auto: true }
   # Approves "waiting for approval" CI runs on a fork PR after the agent's risk review.
   # auto: runs without Matt, but the gateway itself refuses (and queues for Matt
   # instead) any PR that touches workflows, build scripts or dependency files.
@@ -125,13 +131,14 @@ agents:
     builtin_tools: [read, write, edit, glob, bash, web_fetch, web_search]
     requestable: [github.comment, other, discord.ops]
   felix:
-    # Phase 1 for CI fixes only (decision 63): a read-only token (with Actions read, for
-    # job logs) and a shell to reproduce and test fixes. No write credentials; his fix
-    # reaches GitHub only as github.fix_pr, after Matt approves. Releases stay off.
+    # Phase 1 for CI fixes (decision 63) and release proposals (decision 88): a read-only
+    # token (with Actions read, for job logs) and a shell to reproduce and test fixes. No
+    # write credentials; a fix reaches GitHub only as github.fix_pr, after Matt approves,
+    # and a release only as a draft that a maintainer publishes.
     mcp_servers:
       github: { mode: read }
     builtin_tools: [read, write, edit, glob, bash, web_fetch]
-    requestable: [github.fix_pr]
+    requestable: [github.fix_pr, github.release_draft]
   nell:
     mcp_servers: {}
     builtin_tools: [read, write, edit, glob, web_search, web_fetch]

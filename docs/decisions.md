@@ -1162,6 +1162,34 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
   aren't maintainers, since review is how they learn and grow into maintainers; and bot
   or Felix PRs as a class, which shadow data may support later.
 
+**88. A release manager: Felix proposes releases as drafts that maintainers publish** · RESOLVED (amends 63)
+
+- In the repos in scope, publishing a GitHub release starts the workflow that
+  publishes the packages to npm. So a published release is an npm publish, and a
+  draft release, seen only by people with write access, changes nothing.
+- Felix, first designed as "Release & CI", takes on release management now, alongside
+  his CI fixes, rather than in Phase 3. A weekly run (`felix-releases`) reads each repo
+  in scope: the commits on the default branch since the last release, and CI at its
+  head. Where there are releasable changes, he proposes the next version from the
+  commits' Conventional Commits types, with release notes.
+- He asks with a new action kind, `github.release_draft`, which is `auto` by the
+  owner's decision. The gateway checks that the default branch is still at the commit
+  Felix read, that the tag is new, and that no draft is already waiting. It checks
+  again just before it acts, then always makes a draft, never a published release. It
+  then pings the repo's maintainer team, from the TSC registry, in #agent-ops.
+- A maintainer reviews the draft and publishes it on GitHub, with their own rights, or
+  deletes it. The network never publishes: the approval is the maintainer's, so the
+  owner sees no card, and no rule about who approves in the network changes.
+- All repos in scope from the start, not a pilot on one. The measure is the share of
+  drafts maintainers publish, and of those the share published unchanged.
+- Felix proposes stable versions only. Pre-releases, and repos whose last release was
+  one, stay with the maintainers. `github.release`, a published release on the
+  owner's high-risk card, is unchanged.
+- Not chosen: a card to the owner before each draft, which would make every release
+  wait on two approvals; the owner publishing directly, which takes the decision away
+  from maintainers; a new agent without a shell, which would add a spec, a vault and a
+  token for a job that fits Felix's original role.
+
 **89. Maintainers decide changes to their own repos** · RESOLVED (amends 15B)
 
 - Maintainers in the TSC registry, with a Discord id, get read-and-ask access like other
@@ -1182,7 +1210,27 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
 - Not chosen: maintainers approving high risk, which keeps releases, permissions and
   spending with the owner; approvals for every TSC member, who don't maintain the repos.
 
-**90. Nudges reach the area's maintainers, and only them** · RESOLVED (amends 85)
+**90. The deploy workflow no longer loads people's ids** · RESOLVED (amends 49)
+
+- The workflow loaded people's ids from a second copy of `people.ids.yaml` kept as a
+  GitHub secret. The copies drifted, and the step failed every deploy that changed
+  `people.yaml` or the maintainer registry, so nothing after it deployed.
+- The gateway matches ids to people by name as it runs, so a change to people alone
+  needs no reload. Ids now have one home: the owner's `people.ids.yaml`, loaded with
+  `npm run people:ids`. The workflow only reminds the owner when people change.
+- The `PEOPLE_IDS_YAML` secret is no longer used and can be deleted.
+
+**91. Time to merge from `community_stats`** · RESOLVED (amends 76)
+
+- Since decision 76, Vera copies community metrics from `community_stats` and may not
+  compute them herself. The tool never computed time to merge, so the scorecard and the
+  weekly deck have had no figure for one of her KPIs.
+- `community_stats` now reports `time_to_merge_days` (n, mean, median, P90) for the
+  current, prior and short periods: PR opened to merged, merged human PRs only, counted
+  in the window the PR was opened in. Vera copies it like the other figures; a null
+  means nothing merged.
+
+**92. Nudges reach the area's maintainers, and only them** · RESOLVED (amends 85)
 
 - The registry, its copy and the GitHub teams agreed, but nudges still went wrong.
   Mira adds anyone whose review was requested, and on template-playground and

@@ -66,7 +66,7 @@ export const TOOLS = {
         payload: {
           type: "object",
           description:
-            "Everything needed to execute, checked when you call: unknown fields are refused, and Matt's card shows every field that will run. E.g. github.merge {sha, merge_method}; github.comment, github.first_response and github.close {text}; github.release {tag, name, body, commitish, draft}; github.docs_pr {path, content, title, body}; discord.announce {text}; discord.ops {text, mention: [GitHub logins or maintainer teams such as accordproject/maintainers-concerto]}; message.person {to: [GitHub logins or names], text}; vimeo.publish {video_id, name, description, chapters, make_public}.",
+            "Everything needed to execute, checked when you call: unknown fields are refused, and Matt's card shows every field that will run. E.g. github.merge {sha, merge_method}; github.comment, github.first_response and github.close {text}; github.release {tag, name, body, commitish, draft}; github.release_draft {tag, name, body, sha}; github.docs_pr {path, content, title, body}; discord.announce {text}; discord.ops {text, mention: [GitHub logins or maintainer teams such as accordproject/maintainers-concerto]}; message.person {to: [GitHub logins or names], text}; vimeo.publish {video_id, name, description, chapters, make_public}.",
         },
       },
       required: ["kind", "target", "summary", "rationale", "risk"],
@@ -271,7 +271,7 @@ export const TOOLS = {
     owner: "vera",
     description:
       "Community metrics for the repos in scope, computed by the gateway from every PR of the last 24 months (the ap-stats method): " +
-      "time to first response (days: n, mean, median, P90), community size, new contributors, retention and PR closure ratio, " +
+      "time to first response and time to merge (days: n, mean, median, P90), community size, new contributors, retention and PR closure ratio, " +
       "for the 12 months to as_of and the 12 months before, plus an optional short period with its newcomers by name. " +
       "Also says how fresh the data is and whether the history is complete. Read-only.",
     input_schema: {

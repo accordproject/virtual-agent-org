@@ -1,7 +1,7 @@
 name: deploy
 # Runs after every push to main (a merged PR), and by hand. Deploys only what the push
-# changed, in this order: people's ids, D1 migrations, the gateway, the agents, then
-# the Discord slash commands.
+# changed, in this order: D1 migrations, the gateway, the agents, then the Discord
+# slash commands. People's ids are loaded by hand with npm run people:ids.
 # If the agents' deploy creates resources, the gateway is deployed again with the new
 # ids, and a PR records them in deployed.json.
 #
@@ -172,20 +172,13 @@ jobs:
             exit 1
           fi
 
-      # People's ids live outside the repo, so the gateway needs them loaded whenever
-      # people.yaml or the maintainer registry changes, or people lose access.
-      - name: Load people's ids
+      # People's ids live only in the gateway's PEOPLE_IDS secret, loaded by hand with
+      # npm run people:ids from the owner's people.ids.yaml. The gateway matches them to
+      # people by name when it runs, so a change to people.yaml or the registry needs no
+      # reload unless someone's ids change too. This is a reminder, never a failure.
+      - name: Remind about people's ids
         if: ${{ needs.plan.outputs.people == 'true' }}
-        env:
-          PEOPLE_IDS_YAML: ${{ secrets.PEOPLE_IDS_YAML }}
-        run: |
-          if [ -z "$PEOPLE_IDS_YAML" ]; then
-            echo "::error::people.yaml changed but the PEOPLE_IDS_YAML secret isn't set. Run npm run people:ids by hand, then re-run this deploy."
-            exit 1
-          fi
-          printf '%s\n' "$PEOPLE_IDS_YAML" > config/people.ids.yaml
-          if [ "$DRY_RUN" = true ]; then npm run people:ids -- --dry-run; else npm run people:ids; fi
-          rm config/people.ids.yaml
+        run: echo "::notice::people.yaml or the maintainer registry changed. If anyone's Discord or Telegram id changed too, run npm run people:ids."
 
       - name: Apply D1 migrations
         if: ${{ needs.plan.outputs.migrations == 'true' }}

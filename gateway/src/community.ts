@@ -188,12 +188,15 @@ function windowStats(rows: PrHistoryRow[], start: string, end: string) {
   const responses = opened
     .filter((r) => r.state !== "OPEN" && r.first_response_at)
     .map((r) => days(r.created_at, r.first_response_at!));
+  // Merged human PRs created in the window, counted there whenever they merged.
+  const merges = human.filter((r) => r.merged_at).map((r) => days(r.created_at, r.merged_at!));
   const closed = rows.filter((r) => !r.bot && r.author && inWindow(r.closed_at, start, end)).length;
   return {
     start,
     end,
     authors,
     time_to_first_response_days: dist(responses),
+    time_to_merge_days: dist(merges),
     community_size: authors.size,
     prs_opened: human.length,
     prs_closed: closed,
