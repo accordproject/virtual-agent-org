@@ -4,7 +4,7 @@
 import { executeAction, type ExecResult } from "./actions";
 import type { Ctx } from "./context";
 import type { Decision } from "./db";
-import { confirmedGithubWrite, decisionArgs, recordGithubWrite } from "./githubWrites";
+import { autoReason, confirmedGithubWrite, decisionArgs, recordGithubWrite } from "./githubWrites";
 
 export { inScope, isGuidanceFile, type ExecResult } from "./actions";
 export { ciSensitivePaths } from "./review";
@@ -39,4 +39,15 @@ export async function executeDecision(ctx: Ctx, d: Decision, internal?: string):
       });
     }
   }
+}
+
+/** Runs an auto action kind at once, keeping a decision record and an audit entry like any other. */
+export async function runAuto(ctx: Ctx, d: Decision, why: string) {
+  await ctx.db.decide(d.id, "approved", why);
+  const r = await executeDecision(ctx, { ...d, status: "approved" }, autoReason(d.kind))
+    .then((x) => (x.manual ? { ok: false, result: `${d.kind} has no executor` } : x))
+    .catch((e) => ({ ok: false, result: e instanceof Error ? e.message : String(e) }));
+  await ctx.db.markExecuted(d.id, r.ok, r.result);
+  await ctx.db.audit({ agent: d.agent, session_id: d.session_id ?? undefined, event_type: "gateway.auto_executed", detail: { id: d.id, kind: d.kind, target: d.target, ok: r.ok, result: r.result } });
+  return r;
 }

@@ -143,6 +143,11 @@
       "executor": "github",
       "auto": true
     },
+    "github.approve_pr": {
+      "risk": "low",
+      "executor": "github",
+      "auto": true
+    },
     "github.fix_pr": {
       "risk": "medium",
       "executor": "github"
@@ -246,7 +251,18 @@
         "glob": ".github/workflows/**",
         "note": "Workflow changes are security findings, at least should-fix."
       }
-    ]
+    ],
+    "auto_approve": {
+      "mode": "shadow",
+      "repos": {},
+      "kinds": [
+        "docs",
+        "typo",
+        "test"
+      ],
+      "min_confidence": 8,
+      "daily_cap": 3
+    }
   },
   "model_tiers": {
     "deep": "claude-opus-5-5",
