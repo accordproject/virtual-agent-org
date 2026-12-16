@@ -621,6 +621,19 @@
         "concerto"
       ],
       "github": "stefanblaginov"
+    },
+    {
+      "name": "Jay Guwalani",
+      "roles": [
+        "maintainer"
+      ],
+      "maintains": [
+        "accordproject/apap"
+      ],
+      "areas": [
+        "apap"
+      ],
+      "github": "JayDS22"
     }
   ],
   "maintainer_groups": [
@@ -683,7 +696,8 @@
       "maintainers": [
         "dselman",
         "mttrbrts",
-        "niallroche"
+        "niallroche",
+        "JayDS22"
       ]
     },
     {
