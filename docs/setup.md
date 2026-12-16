@@ -125,7 +125,9 @@ npm run people:ids -- --dry-run   # who has which ids
 npm run people:ids
 ```
 
-Run this before every gateway deploy that changes `people.yaml` or `maintainers.yaml`, or people lose access.
+Run it again whenever `people.ids.yaml` changes. The gateway matches ids to people by
+name as it runs, so a change to `people.yaml` or `maintainers.yaml` alone needs no reload.
+The deploy workflow doesn't load ids; it only reminds you when people change.
 
 ## 7. Deploy the agents
 
@@ -177,13 +179,11 @@ for s in ANTHROPIC_DEPLOY_KEY MIRA_GITHUB_TOKEN VERA_GITHUB_TOKEN OTTO_GITHUB_TO
          FELIX_GITHUB_TOKEN CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID; do
   gh secret set $s --env production --repo $REPO
 done
-gh secret set PEOPLE_IDS_YAML --env production --repo $REPO < config/people.ids.yaml
 # Optional, with Discord: re-registers the slash commands when agents change.
 for s in DISCORD_APP_ID DISCORD_BOT_TOKEN; do gh secret set $s --env production --repo $REPO; done
 ```
 
-The Cloudflare token needs Workers Scripts: Edit and D1: Edit on the account. When
-`people.ids.yaml` changes, set `PEOPLE_IDS_YAML` again. Without the Discord secrets the
+The Cloudflare token needs Workers Scripts: Edit and D1: Edit on the account. Without the Discord secrets the
 workflow skips the slash commands; run `npm run discord:commands` by hand instead.
 
 ## 8. Pass the Phase 0 gate
