@@ -36,3 +36,18 @@ jobs:
             script=scripts/flag-safety.ts
           fi
           git diff --name-only "origin/$BASE_REF...HEAD" | npx tsx "$script"
+
+  # config/maintainers.yaml is a copy of the TSC's maintainer registry. A separate job, so
+  # a registry change shows up here without failing the tests of unrelated PRs.
+  maintainers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Maintainer list matches the TSC registry
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: npm run maintainers:pull -- --check

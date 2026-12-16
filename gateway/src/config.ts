@@ -19,7 +19,7 @@ export interface ReviewConfig {
   tone: { first_time: string; maintainer: string; default: string };
   risk: { high_over_lines: number; high_paths: string[]; low_max_lines: number; low_paths: string[] };
   path_rules: { glob: string; note: string; repo?: string }[];
-  /** Approving maintainers' low-risk PRs (decision 85). Absent = off. */
+  /** Approving maintainers' low-risk PRs (decision 87). Absent = off. */
   auto_approve?: AutoApproveConfig;
 }
 
@@ -40,13 +40,26 @@ export interface AutoApproveConfig {
 
 export interface Person {
   name: string;
-  /** From people.yaml: any of owner, tsc_member, maintainer. Labels only; they grant no rights. */
+  /** owner and tsc_member from people.yaml, maintainer from the TSC registry. Labels only; they grant no rights. */
   roles: string[];
-  /** Full repo names, e.g. accordproject/concerto */
+  /** Full repo names, e.g. accordproject/concerto: the repos in their registry areas. */
   maintains?: string[];
+  /** The TSC registry areas they maintain, e.g. concerto, apap. */
+  areas?: string[];
   github?: string;
   discord?: string;
   telegram?: string;
+}
+
+/** One area of the TSC maintainer registry. */
+export interface MaintainerGroup {
+  area: string;
+  /** The GitHub team, e.g. accordproject/maintainers-concerto */
+  team: string;
+  /** Full repo names */
+  repos: string[];
+  /** Maintainers' GitHub logins */
+  maintainers: string[];
 }
 
 export interface AgentConfig {
@@ -79,6 +92,8 @@ export interface NetworkConfig {
   action_kinds: Record<string, ActionKind>;
   agents: Record<string, AgentConfig>;
   people?: Person[];
+  /** The TSC registry's areas (config/maintainers.yaml): nudges can ping a whole team. */
+  maintainer_groups?: MaintainerGroup[];
   /** Channel ids the bot posts to (config/discord.yaml, decision 17A). */
   discord_channels?: { announcements?: string; agent_ops?: string };
   /** Highest risk the owner may approve from Discord (decision 15B). Absent = Telegram only. */

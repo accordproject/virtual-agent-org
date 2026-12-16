@@ -66,7 +66,7 @@ export const TOOLS = {
         payload: {
           type: "object",
           description:
-            "Everything needed to execute, checked when you call: unknown fields are refused, and Matt's card shows every field that will run. E.g. github.merge {sha, merge_method}; github.comment, github.first_response and github.close {text}; github.release {tag, name, body, commitish, draft}; github.docs_pr {path, content, title, body}; discord.announce {text}; discord.ops {text, mention: [GitHub logins]}; message.person {to: [GitHub logins or names], text}; vimeo.publish {video_id, name, description, chapters, make_public}.",
+            "Everything needed to execute, checked when you call: unknown fields are refused, and Matt's card shows every field that will run. E.g. github.merge {sha, merge_method}; github.comment, github.first_response and github.close {text}; github.release {tag, name, body, commitish, draft}; github.docs_pr {path, content, title, body}; discord.announce {text}; discord.ops {text, mention: [GitHub logins or maintainer teams such as accordproject/maintainers-concerto]}; message.person {to: [GitHub logins or names], text}; vimeo.publish {video_id, name, description, chapters, make_public}.",
         },
       },
       required: ["kind", "target", "summary", "rationale", "risk"],
@@ -216,7 +216,11 @@ export const TOOLS = {
       type: "object",
       properties: {
         text: str("Message text, plain text, under 3500 characters. Leave it out in a conversation with Matt."),
-        decision_ids: strList(`Open decisions whose cards to re-send after the text, oldest first, e.g. ["D-117", "D-118"]; at most ${MAX_RESENT_CARDS}`),
+        decision_ids: strList(
+          `Open decisions whose cards to re-send after the text, oldest first, e.g. ["D-117", "D-118"]; at most ${MAX_RESENT_CARDS}. ` +
+            "Only ids whose status is open at the moment of the call. Check them with get_decisions or list_decisions(status='open') in the same session first; " +
+            "a decision approved or executed since you last looked can't be re-sent.",
+        ),
         document: {
           type: "object",
           description: `A Markdown file sent to Matt's Discord DMs, for the weekly update only. Allowed in a conversation too.`,
@@ -308,13 +312,14 @@ export const TOOLS = {
     owner: "mira",
     description:
       "Add or remove labels on one PR without touching its other labels. Adding an ai/kind:* label replaces the PR's old kind. " +
-      "Only ai/kind:* and labels the repo already has; ai/risk:* and ai/decision:* are the gateway's. Returns the PR's labels.",
+      "Only ai/kind:* and labels the repo already has; ai/risk:* and ai/decision:* are the gateway's. Returns the PR's labels. " +
+      "At least one of add or remove (arrays of label names) is required, e.g. {target: \"accordproject/concerto#123\", add: [\"bug\"]}.",
     input_schema: {
       type: "object",
       properties: {
         target: prTarget,
-        add: strList("Labels to add, e.g. [\"ai/kind:bugfix\", \"bug\"]. Optional"),
-        remove: strList("Labels to remove. Optional"),
+        add: strList("Label names to add, e.g. [\"ai/kind:bugfix\", \"bug\"]. Required unless remove is given"),
+        remove: strList("Label names to remove, e.g. [\"bug\"]. Required unless add is given"),
       },
       required: ["target"],
     },
@@ -384,7 +389,7 @@ export const TOOLS = {
         assessment: {
           type: "object",
           description:
-            "Not posted. Your view of the change, one input to the gateway's own decision (decision 85). safe_change is true only if every " +
+            "Not posted. Your view of the change, one input to the gateway's own decision (decision 87). safe_change is true only if every " +
             "change is docs or comments, added tests, formatting, typo fixes, removed dead code, added logging, or a refactor that changes no behaviour.",
           properties: {
             safe_change: { type: "boolean", description: "Every change is one of the safe kinds above" },

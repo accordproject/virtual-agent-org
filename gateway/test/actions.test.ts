@@ -141,8 +141,24 @@ describe("validating other kinds", () => {
       mention: ["Ali Khan", "Jane Doe"],
     });
     expect(problems(ctx, "discord.ops", "x", { text: "Hi", mention: ["samlee", "stranger"] })).toEqual([
-      "Can't ping samlee: not in people.yaml with a Discord id",
-      "Can't ping stranger: not in people.yaml with a Discord id",
+      "Can't ping samlee: not in people.yaml or the maintainer registry with a Discord id",
+      "Can't ping stranger: not in people.yaml or the maintainer registry with a Discord id",
+    ]);
+  });
+
+  it("discord.ops: a maintainer team pings its members with a Discord id, and passes its own check again", () => {
+    const { ctx } = testCtx();
+    const first = validateAction(ctx, "discord.ops", "x", { text: "Please review", mention: ["maintainers-concerto", "alikhan"] }).payload;
+    expect(first).toEqual({
+      text: "Please review",
+      mention: ["Ali Khan", "Jane Doe"],
+      groups: ["accordproject/maintainers-concerto"],
+      not_pinged: ["Sam Lee", "gone-login"],
+    });
+    // The gateway checks a stored request again before running it.
+    expect(validateAction(ctx, "discord.ops", "x", first).payload).toEqual(first);
+    expect(problems(ctx, "discord.ops", "x", { text: "Hi", mention: ["accordproject/maintainers-apap"] })).toEqual([
+      "Can't ping accordproject/maintainers-apap: none of its maintainers has a Discord id",
     ]);
   });
 

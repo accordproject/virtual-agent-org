@@ -12,8 +12,12 @@ import { REPOS_MARKER, REPO_RE } from "./repos";
 import { KIND_LABELS } from "../gateway/src/review";
 
 export const PERSON_ROLES = ["owner", "tsc_member", "maintainer"];
+/** The roles people.yaml may give. `maintainer` comes only from config/maintainers.yaml, the TSC registry. */
+export const PEOPLE_YAML_ROLES = ["owner", "tsc_member"];
+const LOGIN_RE = /^[A-Za-z0-9-]{1,39}$/;
+const NAME_RE = /^([\w.-]+\/)?[\w.-]+$/;
 
-/** `role` may be one role or a list, e.g. `role: [tsc_member, maintainer]`. */
+/** `role` may be one role or a list, e.g. `role: [owner, tsc_member]`. */
 export function rolesOf(role: string | string[] | undefined): string[] {
   if (role === undefined || role === null) return [];
   return (Array.isArray(role) ? role : [role]).map((r) => String(r).trim()).filter(Boolean);
@@ -24,7 +28,98 @@ export function fullRepo(repo: string, org: string): string {
   return repo.includes("/") ? repo : `${org}/${repo}`;
 }
 
-/** Kinds the gateway runs without the owner, after its own checks (decisions 20, 36, 63, 78 and 85). */
+type Cfg = ReturnType<typeof loadAll>;
+export interface CompiledPerson {
+  name: string;
+  roles: string[];
+  /** Full names of the repos in their areas. */
+  maintains?: string[];
+  /** The registry areas they maintain, e.g. concerto, apap. */
+  areas?: string[];
+  github?: string;
+}
+/** One area of the TSC registry: its GitHub team, repos and maintainers' logins. */
+export interface MaintainerGroup {
+  area: string;
+  team: string;
+  repos: string[];
+  maintainers: string[];
+}
+
+/** The registry's areas, with full team and repo names (team "accordproject/maintainers-concerto"). */
+export function maintainerGroups(cfg: Cfg): MaintainerGroup[] {
+  const org = cfg.network.github.org;
+  return Object.entries(cfg.maintainers?.areas ?? {}).map(([area, a]) => ({
+    area,
+    team: fullRepo(String(a.team), org),
+    repos: (a.repos ?? []).map((r) => fullRepo(String(r), org)),
+    maintainers: (a.maintainers ?? []).map((m) => String(m.github)),
+  }));
+}
+
+/**
+ * people.yaml, plus every active maintainer in the TSC registry, matched by GitHub login.
+ * Someone in both keeps their people.yaml name and roles and gains `maintainer`; someone
+ * only in the registry is added under the registry's name. Emeritus maintainers are left out.
+ */
+export function peopleOf(cfg: Cfg): CompiledPerson[] {
+  const org = cfg.network.github.org;
+  const out = (cfg.people.people ?? []).map((p) => ({ name: p.name, roles: rolesOf(p.role), github: p.github, maintains: [] as string[], areas: [] as string[] }));
+  for (const [area, a] of Object.entries(cfg.maintainers?.areas ?? {})) {
+    for (const m of a.maintainers ?? []) {
+      const key = String(m.github).toLowerCase();
+      let p = out.find((x) => x.github?.toLowerCase() === key);
+      if (!p) {
+        p = { name: String(m.name), roles: [], github: String(m.github), maintains: [], areas: [] };
+        out.push(p);
+      }
+      if (!p.roles.includes("maintainer")) p.roles.push("maintainer");
+      if (!p.areas.includes(area)) p.areas.push(area);
+      for (const r of a.repos ?? []) {
+        const full = fullRepo(String(r), org);
+        if (!p.maintains.includes(full)) p.maintains.push(full);
+      }
+    }
+  }
+  return out.map((p) => ({
+    name: p.name,
+    roles: p.roles,
+    ...(p.maintains.length ? { maintains: p.maintains } : {}),
+    ...(p.areas.length ? { areas: p.areas } : {}),
+    ...(p.github ? { github: p.github } : {}),
+  }));
+}
+
+export function validateMaintainers(cfg: Cfg): string[] {
+  const errs: string[] = [];
+  const areas = Object.entries(cfg.maintainers?.areas ?? {});
+  if (!areas.length) return ["config/maintainers.yaml: no areas. Run npm run maintainers:pull"];
+  const where = "config/maintainers.yaml";
+  for (const [area, a] of areas) {
+    if (typeof a?.team !== "string" || !NAME_RE.test(a.team)) errs.push(`${where}: area ${area} needs a team, such as maintainers-${area}`);
+    if (!Array.isArray(a?.repos)) errs.push(`${where}: area ${area}: repos must be a list`);
+    else for (const r of a.repos) if (!NAME_RE.test(String(r))) errs.push(`${where}: area ${area}: "${r}" is not a repo name`);
+    if (!Array.isArray(a?.maintainers)) errs.push(`${where}: area ${area}: maintainers must be a list`);
+    else {
+      for (const m of a.maintainers) {
+        if (!m || !LOGIN_RE.test(String(m.github ?? ""))) errs.push(`${where}: area ${area}: "${m?.github}" is not a GitHub login`);
+        if (!m?.name || !String(m.name).trim()) errs.push(`${where}: area ${area}: ${m?.github} needs a name`);
+      }
+    }
+  }
+  // Someone in both files must be matched by login, or they'd appear twice under one name.
+  for (const p of cfg.people.people ?? []) {
+    for (const [area, a] of areas) {
+      const m = (a.maintainers ?? []).find((m) => String(m.name).toLowerCase() === String(p.name).toLowerCase());
+      if (m && String(m.github).toLowerCase() !== String(p.github ?? "").toLowerCase()) {
+        errs.push(`${p.name}: is a maintainer of ${area} as @${m.github} in ${where}; give them that GitHub login in people.yaml`);
+      }
+    }
+  }
+  return [...new Set(errs)];
+}
+
+/** Kinds the gateway runs without the owner, after its own checks (decisions 20, 36, 63, 78 and 87). */
 export const AUTO_KINDS = ["github.approve_ci", "github.review", "github.rerun_ci", "github.first_response", "github.approve_pr"];
 /** What GitHub events may wake Mira for (decision 62). */
 export const GITHUB_WAKES = ["review", "merge", "first_response", "ci_failed", "ci_fix"] as const;
@@ -63,7 +158,7 @@ export function validateReview(r: ReviewYaml | undefined): string[] {
 
 export const AUTO_APPROVE_MODES = ["off", "shadow", "on"];
 
-/** review.yaml's auto_approve block (decision 85). It may be left out, which is off. */
+/** review.yaml's auto_approve block (decision 87). It may be left out, which is off. */
 export function validateAutoApprove(a: ReviewYaml["auto_approve"]): string[] {
   if (a === undefined) return [];
   const errs: string[] = [];
@@ -155,24 +250,23 @@ export function validate(cfg = loadAll()): string[] {
     if (!p.name) errs.push(`people[${i}]: name is required`);
     const roles = rolesOf(p.role);
     if (!roles.length) errs.push(`${who}: role is required`);
-    for (const r of roles) if (!PERSON_ROLES.includes(r)) errs.push(`${who}: role "${r}" must be one of ${PERSON_ROLES.join(", ")}`);
-    if (p.maintains !== undefined) {
-      if (!Array.isArray(p.maintains)) errs.push(`${who}: maintains must be a list of repos`);
-      else {
-        if (!roles.includes("maintainer")) errs.push(`${who}: maintains is set but maintainer is not one of their roles`);
-        for (const r of p.maintains) if (!/^([\w.-]+\/)?[\w.-]+$/.test(String(r))) errs.push(`${who}: "${r}" is not a repo name`);
-      }
+    for (const r of roles) {
+      if (r === "maintainer") errs.push(`${who}: the maintainer role comes from config/maintainers.yaml (the TSC registry); remove it from people.yaml`);
+      else if (!PEOPLE_YAML_ROLES.includes(r)) errs.push(`${who}: role "${r}" must be one of ${PEOPLE_YAML_ROLES.join(", ")}`);
     }
-    if (p.github && !/^[A-Za-z0-9-]{1,39}$/.test(p.github)) errs.push(`${who}: "${p.github}" is not a GitHub login`);
+    if (p.maintains !== undefined) errs.push(`${who}: maintains comes from config/maintainers.yaml (the TSC registry); remove it from people.yaml`);
+    if (p.github && !LOGIN_RE.test(p.github)) errs.push(`${who}: "${p.github}" is not a GitHub login`);
     for (const platform of ["discord", "telegram"] as const) {
       if (p[platform] !== undefined) errs.push(`${who}: move the ${platform} id to config/people.ids.yaml; ids stay out of the repo`);
     }
   }
 
+  errs.push(...validateMaintainers(cfg));
+
   // Platform ids live in the git-ignored config/people.ids.yaml, keyed by name.
-  const listed = new Set((people.people ?? []).map((p) => p.name));
+  const listed = new Set(peopleOf(cfg).map((p) => p.name));
   for (const [who, ids] of Object.entries(peopleIds)) {
-    if (!listed.has(who)) errs.push(`config/people.ids.yaml: "${who}" is not a name in config/people.yaml`);
+    if (!listed.has(who)) errs.push(`config/people.ids.yaml: "${who}" is not a name in config/people.yaml or config/maintainers.yaml`);
     for (const platform of ["discord", "telegram"] as const) {
       const id = ids?.[platform];
       if (id === undefined || id === "") continue;
@@ -323,7 +417,7 @@ function triageChecks(cfg: ReturnType<typeof loadAll>) {
 }
 
 export function compile(cfg = loadAll()) {
-  const { network, permissions, specs, people, discord } = cfg;
+  const { network, permissions, specs, discord } = cfg;
   return {
     current_phase: network.network.current_phase,
     timezone: network.network.timezone,
@@ -369,12 +463,8 @@ export function compile(cfg = loadAll()) {
     discord_channels: Object.fromEntries(
       Object.entries(discord.channels ?? {}).filter(([, id]) => id !== undefined && id !== null && id !== "").map(([k, id]) => [k, String(id)]),
     ),
-    people: (people.people ?? []).map((p) => ({
-      name: p.name,
-      roles: rolesOf(p.role),
-      ...(p.maintains?.length ? { maintains: p.maintains.map((r) => fullRepo(String(r), network.github.org)) } : {}),
-      ...(p.github ? { github: p.github } : {}),
-    })),
+    people: peopleOf(cfg),
+    maintainer_groups: maintainerGroups(cfg),
     agents: Object.fromEntries(
       Object.keys(network.agents).map((n) => [
         n,

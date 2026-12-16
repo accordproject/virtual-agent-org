@@ -78,11 +78,15 @@ export const NETWORK: NetworkConfig = {
   people: [
     { name: "Matt Roberts", roles: ["owner"], github: "mttrbrts", telegram: "555" },
     { name: "Jane Doe", roles: ["tsc_member"], github: "janedoe", telegram: "88", discord: "123456789012345678" },
-    { name: "Sam Lee", roles: ["tsc_member", "maintainer"], maintains: ["accordproject/concerto"], github: "samlee", telegram: "66" },
+    { name: "Sam Lee", roles: ["tsc_member", "maintainer"], maintains: ["accordproject/concerto"], areas: ["concerto"], github: "samlee", telegram: "66" },
     { name: "Ali Khan", roles: ["maintainer"], github: "alikhan", discord: "223456789012345678" },
   ],
+  maintainer_groups: [
+    { area: "concerto", team: "accordproject/maintainers-concerto", repos: ["accordproject/concerto"], maintainers: ["samlee", "alikhan", "janedoe", "gone-login"] },
+    { area: "apap", team: "accordproject/maintainers-apap", repos: ["accordproject/apap"], maintainers: ["samlee"] },
+  ],
   agents: {
-    ada: { name: "ada", title: "Chief of Staff", phase: 1, requestable: ["spec.change"], tasks: { follow_up: { model: "claude-sonnet-5-5", effort: "low" } } },
+    ada: { name: "ada", title: "Chief of Staff", phase: 1, requestable: ["spec.change"] },
     mira: { name: "mira", title: "Maintainer Desk", phase: 1, requestable: ["github.merge", "github.comment", "github.first_response", "github.approve_ci", "github.rerun_ci", "discord.ops", "linkedin.post"],
       model: "claude-sonnet-5-5",
       effort: "medium",
@@ -236,7 +240,7 @@ export function fakeGitHub(pr: Partial<FakePr> = {}) {
       posted.push(review);
       return { html_url: `https://github.com/accordproject/concerto/pull/12#pullrequestreview-${posted.length}` };
     },
-    /** Approving reviews the gateway posted (decision 85), and the ones it dismissed. */
+    /** Approving reviews the gateway posted (decision 87), and the ones it dismissed. */
     approvals: [] as { commit_id: string; body: string }[],
     /** Runs as an approval is posted: a test pushes a commit here to race it. */
     onApprove: null as null | (() => void),

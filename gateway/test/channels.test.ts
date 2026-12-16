@@ -131,7 +131,7 @@ describe("people", () => {
   it("describes people by their roles", async () => {
     const { describePerson } = await import("../src/people");
     const { ctx } = makeTestCtx();
-    expect(describePerson(ctx, "telegram", 66)).toBe("Sam Lee (TSC member, maintainer of accordproject/concerto)");
+    expect(describePerson(ctx, "telegram", 66)).toBe("Sam Lee (TSC member, maintainer of concerto)");
     expect(describePerson(ctx, "discord", "223456789012345678")).toBe("Ali Khan (maintainer)");
   });
 
@@ -347,6 +347,16 @@ describe("#agent-ops pings", () => {
     await ping(ctx, ["@alikhan", "Jane Doe"]);
     expect(fakes.sent[0].text).toContain("Posts to: #agent-ops");
     expect(fakes.sent[0].text).toContain("Pings: Ali Khan, Jane Doe");
+    expect(await approve(ctx, "D-1")).toBe("D-1: Posted to #agent-ops pinging Ali Khan, Jane Doe");
+    expect(fakes.ops).toEqual([{ text: "PR #3 has waited 4 days for review", ids: ["223456789012345678", "123456789012345678"] }]);
+  });
+
+  it("pings a maintainer group's members who have a Discord id, and lists the rest on the card", async () => {
+    const { ctx, fakes } = makeTestCtx({ dryRun: false });
+    await ping(ctx, ["@accordproject/maintainers-concerto"]);
+    expect(fakes.sent[0].text).toContain("Pings: Ali Khan, Jane Doe");
+    expect(fakes.sent[0].text).toContain("For: accordproject/maintainers-concerto");
+    expect(fakes.sent[0].text).toContain("Not pinged (no Discord id): Sam Lee, gone-login");
     expect(await approve(ctx, "D-1")).toBe("D-1: Posted to #agent-ops pinging Ali Khan, Jane Doe");
     expect(fakes.ops).toEqual([{ text: "PR #3 has waited 4 days for review", ids: ["223456789012345678", "123456789012345678"] }]);
   });
@@ -757,6 +767,77 @@ describe("replying to an agent's message", () => {
     expect(bodies.at(-1).components[0].components[0].custom_id).toBe("rp:1");
     expect(bodies.at(-1).embeds).toHaveLength(1);
     expect(res).toEqual({ channelId: "ch1", messageId: `m${bodies.length}` });
+  });
+});
+
+describe("splitting long messages", () => {
+  const emoji = "\u{1F600}";
+
+  function expectUnicodeChunks(chunks: string[], limit: number, original: string) {
+    const encoder = new TextEncoder();
+    const decoder = new TextDecoder();
+    expect(chunks.length).toBeGreaterThan(1);
+    expect(chunks.join("")).toBe(original);
+    for (const chunk of chunks) {
+      expect(chunk.length).toBeLessThanOrEqual(limit);
+      // In Unicode mode this property matches lone surrogates, but not valid pairs.
+      expect(/\p{Surrogate}/u.test(chunk)).toBe(false);
+      const decoded = decoder.decode(encoder.encode(chunk));
+      expect(decoded).toBe(chunk);
+      expect(decoded).not.toContain("\uFFFD");
+    }
+  }
+
+  it("keeps a surrogate pair together across Telegram's split boundary", async () => {
+    const { Telegram } = await import("../src/telegram");
+    const text = "a".repeat(3999) + emoji + "b";
+    const chunks: string[] = [];
+    const fake: typeof fetch = async (_url, init) => {
+      chunks.push(JSON.parse(String(init?.body)).text);
+      return new Response(JSON.stringify({ ok: true, result: { message_id: chunks.length } }));
+    };
+    await new Telegram("test", fake).send(1, text);
+    expectUnicodeChunks(chunks, 4000, text);
+  });
+
+  it("keeps a surrogate pair together across Discord's split boundary", async () => {
+    const { composePost, withLabel } = await import("../src/discord");
+    const text = "a".repeat(1999) + emoji + "b";
+    expectUnicodeChunks(composePost(text).chunks, 2000, withLabel(text));
+  });
+
+  it("keeps a surrogate pair ending exactly at the boundary in the first chunk", async () => {
+    const { splitText } = await import("../src/telegram");
+    const first = "a".repeat(3998) + emoji;
+    const chunks = splitText(first + "b");
+    expectUnicodeChunks(chunks, 4000, first + "b");
+    expect(chunks).toEqual([first, "b"]);
+  });
+
+  it("preserves hard ASCII cuts and the existing preference for later newlines", async () => {
+    const { splitText } = await import("../src/telegram");
+    expect(splitText("abcdefghij", 4)).toEqual(["abcd", "efgh", "ij"]);
+    expect(splitText("a\nbcdefghi", 6)).toEqual(["a\nbcde", "fghi"]);
+    expect(splitText("ab\ncdef\n ghi", 8)).toEqual(["ab\ncdef", " ghi"]);
+  });
+
+  it("still makes progress at the smallest limits that can hold the input", async () => {
+    const { splitText } = await import("../src/telegram");
+    expect(splitText("a\u00E9b", 1)).toEqual(["a", "\u00E9", "b"]);
+    const text = "a" + emoji + "b";
+    const chunks = splitText(text, 2);
+    expectUnicodeChunks(chunks, 2, text);
+    expect(chunks).toEqual(["a", emoji, "b"]);
+  });
+
+  it("rejects a limit too small to fit a surrogate pair", async () => {
+    const { splitText } = await import("../src/telegram");
+    expect(() => splitText("a" + emoji, 1)).toThrow(RangeError);
+  });
+
+  it("rejects a zero limit", async () => {
+    const { splitText } = await import("../src/telegram");
+    expect(() => splitText("", 0)).toThrow(RangeError);
   });
 });
 

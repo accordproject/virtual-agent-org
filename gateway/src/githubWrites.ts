@@ -72,8 +72,8 @@ export async function recordGithubWrite(ctx: Ctx, w: GithubWrite): Promise<void>
 
 // ---- GitHub MCP tools -------------------------------------------------------
 
-/** GitHub MCP tools that only read: get_*, list_*, search_* and *_read (but not mark_*_read). */
-const MCP_READ = /^(get|list|search)_|^(?!mark_)\w+_read$/;
+/** GitHub MCP tools that only read: get_*, list_*, search_*, ui_get and *_read (but not mark_*_read). */
+const MCP_READ = /^(get|list|search)_|^ui_get$|^(?!mark_)\w+_read$/;
 /** The arguments that say where a write went, rather than what it changed. */
 const WHERE = new Set(["owner", "repo", "pullNumber", "pull_number", "issue_number", "issueNumber", "number"]);
 
@@ -139,4 +139,22 @@ export function decisionArgs(d: Pick<Decision, "target" | "payload">): Pick<Gith
     // An unreadable payload still gets its row, without fields.
   }
   return { repo: ref ? `${ref.owner}/${ref.repo}` : null, number: ref?.number ?? null, fields };
+}
+
+/** The reason a failed-CI comment is recorded with (decision 86). */
+export const CI_COMMENT = "CI comment";
+
+/**
+ * Why an agent's own GitHub write needs no decision, or undefined when nothing allows
+ * it. Besides a reviewer request, decision 63 lets Mira comment once on a PR whose CI
+ * a person's change broke, when the gateway woke her for that failure (decision 86).
+ * Only the first comment, on the PR she was woken for, in that wake's session counts;
+ * any other comment stays flagged.
+ */
+export async function writeReason(ctx: Ctx, sessionId: string, w: Pick<GithubWrite, "tool" | "fields" | "repo" | "number">): Promise<string | undefined> {
+  const standing = standingReason(w);
+  if (standing || w.tool !== "add_issue_comment" || !w.repo || !w.number) return standing;
+  const wake = await ctx.db.wakeOfSession(sessionId);
+  if (wake?.trigger !== "ci_failed" || wake.target.toLowerCase() !== `${w.repo}#${w.number}`.toLowerCase()) return undefined;
+  return (await ctx.db.writesWithReason(sessionId, CI_COMMENT)) === 0 ? CI_COMMENT : undefined;
 }

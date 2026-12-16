@@ -281,6 +281,47 @@
         "tsc_member",
         "maintainer"
       ],
+      "maintains": [
+        "accordproject/concerto",
+        "accordproject/concerto-cli",
+        "accordproject/concerto-codegen",
+        "accordproject/concerto-conformance",
+        "accordproject/concerto-docs",
+        "accordproject/concerto-dotnet",
+        "accordproject/concerto-metamodel",
+        "accordproject/concerto-playground",
+        "accordproject/concerto-rust",
+        "accordproject/concerto-tree-sitter",
+        "accordproject/concerto-validate-rs",
+        "accordproject/zed-concerto",
+        "accordproject/vscode-web-extension",
+        "accordproject/template-engine",
+        "accordproject/template-archive",
+        "accordproject/template-playground",
+        "accordproject/template-cli",
+        "accordproject/template-compiler",
+        "accordproject/cicero-template-library",
+        "accordproject/markdown-transform",
+        "accordproject/web-components",
+        "accordproject/models",
+        "accordproject/apap",
+        "accordproject/techdocs",
+        "accordproject/technical-steering-committee",
+        "accordproject/governance",
+        "accordproject/.github",
+        "accordproject/skills",
+        "accordproject/virtual-agent-org",
+        "accordproject/pr-triage-board-bot",
+        "accordproject/vimeo-summary",
+        "accordproject/org-metrics-dashboard"
+      ],
+      "areas": [
+        "concerto",
+        "templates",
+        "apap",
+        "community",
+        "frontend"
+      ],
       "github": "mttrbrts"
     },
     {
@@ -291,7 +332,44 @@
       ],
       "maintains": [
         "accordproject/concerto",
-        "accordproject/template-engine"
+        "accordproject/concerto-cli",
+        "accordproject/concerto-codegen",
+        "accordproject/concerto-conformance",
+        "accordproject/concerto-docs",
+        "accordproject/concerto-dotnet",
+        "accordproject/concerto-metamodel",
+        "accordproject/concerto-playground",
+        "accordproject/concerto-rust",
+        "accordproject/concerto-tree-sitter",
+        "accordproject/concerto-validate-rs",
+        "accordproject/zed-concerto",
+        "accordproject/vscode-web-extension",
+        "accordproject/template-engine",
+        "accordproject/template-archive",
+        "accordproject/template-playground",
+        "accordproject/template-cli",
+        "accordproject/template-compiler",
+        "accordproject/cicero-template-library",
+        "accordproject/markdown-transform",
+        "accordproject/web-components",
+        "accordproject/models",
+        "accordproject/apap",
+        "accordproject/techdocs",
+        "accordproject/technical-steering-committee",
+        "accordproject/governance",
+        "accordproject/.github",
+        "accordproject/skills",
+        "accordproject/virtual-agent-org",
+        "accordproject/pr-triage-board-bot",
+        "accordproject/vimeo-summary",
+        "accordproject/org-metrics-dashboard"
+      ],
+      "areas": [
+        "concerto",
+        "templates",
+        "apap",
+        "community",
+        "frontend"
       ],
       "github": "dselman"
     },
@@ -300,6 +378,37 @@
       "roles": [
         "tsc_member",
         "maintainer"
+      ],
+      "maintains": [
+        "accordproject/concerto",
+        "accordproject/concerto-cli",
+        "accordproject/concerto-codegen",
+        "accordproject/concerto-conformance",
+        "accordproject/concerto-docs",
+        "accordproject/concerto-dotnet",
+        "accordproject/concerto-metamodel",
+        "accordproject/concerto-playground",
+        "accordproject/concerto-rust",
+        "accordproject/concerto-tree-sitter",
+        "accordproject/concerto-validate-rs",
+        "accordproject/zed-concerto",
+        "accordproject/vscode-web-extension",
+        "accordproject/techdocs",
+        "accordproject/technical-steering-committee",
+        "accordproject/governance",
+        "accordproject/.github",
+        "accordproject/skills",
+        "accordproject/virtual-agent-org",
+        "accordproject/pr-triage-board-bot",
+        "accordproject/vimeo-summary",
+        "accordproject/org-metrics-dashboard",
+        "accordproject/template-playground",
+        "accordproject/web-components"
+      ],
+      "areas": [
+        "concerto",
+        "community",
+        "frontend"
       ],
       "github": "dianalease"
     },
@@ -310,14 +419,52 @@
         "maintainer"
       ],
       "maintains": [
-        "accordproject/apap"
+        "accordproject/template-engine",
+        "accordproject/template-archive",
+        "accordproject/template-playground",
+        "accordproject/template-cli",
+        "accordproject/template-compiler",
+        "accordproject/cicero-template-library",
+        "accordproject/markdown-transform",
+        "accordproject/web-components",
+        "accordproject/models",
+        "accordproject/apap",
+        "accordproject/techdocs",
+        "accordproject/technical-steering-committee",
+        "accordproject/governance",
+        "accordproject/.github",
+        "accordproject/skills",
+        "accordproject/virtual-agent-org",
+        "accordproject/pr-triage-board-bot",
+        "accordproject/vimeo-summary",
+        "accordproject/org-metrics-dashboard"
+      ],
+      "areas": [
+        "templates",
+        "apap",
+        "community"
       ],
       "github": "niallroche"
     },
     {
       "name": "Martin Halford",
       "roles": [
-        "tsc_member"
+        "tsc_member",
+        "maintainer"
+      ],
+      "maintains": [
+        "accordproject/techdocs",
+        "accordproject/technical-steering-committee",
+        "accordproject/governance",
+        "accordproject/.github",
+        "accordproject/skills",
+        "accordproject/virtual-agent-org",
+        "accordproject/pr-triage-board-bot",
+        "accordproject/vimeo-summary",
+        "accordproject/org-metrics-dashboard"
+      ],
+      "areas": [
+        "community"
       ],
       "github": "martinhalford"
     },
@@ -328,14 +475,54 @@
         "maintainer"
       ],
       "maintains": [
-        "accordproject/concerto"
+        "accordproject/concerto",
+        "accordproject/concerto-cli",
+        "accordproject/concerto-codegen",
+        "accordproject/concerto-conformance",
+        "accordproject/concerto-docs",
+        "accordproject/concerto-dotnet",
+        "accordproject/concerto-metamodel",
+        "accordproject/concerto-playground",
+        "accordproject/concerto-rust",
+        "accordproject/concerto-tree-sitter",
+        "accordproject/concerto-validate-rs",
+        "accordproject/zed-concerto",
+        "accordproject/vscode-web-extension",
+        "accordproject/techdocs",
+        "accordproject/technical-steering-committee",
+        "accordproject/governance",
+        "accordproject/.github",
+        "accordproject/skills",
+        "accordproject/virtual-agent-org",
+        "accordproject/pr-triage-board-bot",
+        "accordproject/vimeo-summary",
+        "accordproject/org-metrics-dashboard"
+      ],
+      "areas": [
+        "concerto",
+        "community"
       ],
       "github": "jonathan-casey"
     },
     {
       "name": "Tom Brooke",
       "roles": [
-        "tsc_member"
+        "tsc_member",
+        "maintainer"
+      ],
+      "maintains": [
+        "accordproject/techdocs",
+        "accordproject/technical-steering-committee",
+        "accordproject/governance",
+        "accordproject/.github",
+        "accordproject/skills",
+        "accordproject/virtual-agent-org",
+        "accordproject/pr-triage-board-bot",
+        "accordproject/vimeo-summary",
+        "accordproject/org-metrics-dashboard"
+      ],
+      "areas": [
+        "community"
       ],
       "github": "tbrooke"
     },
@@ -346,7 +533,21 @@
       ],
       "maintains": [
         "accordproject/concerto",
-        "accordproject/concerto-rust"
+        "accordproject/concerto-cli",
+        "accordproject/concerto-codegen",
+        "accordproject/concerto-conformance",
+        "accordproject/concerto-docs",
+        "accordproject/concerto-dotnet",
+        "accordproject/concerto-metamodel",
+        "accordproject/concerto-playground",
+        "accordproject/concerto-rust",
+        "accordproject/concerto-tree-sitter",
+        "accordproject/concerto-validate-rs",
+        "accordproject/zed-concerto",
+        "accordproject/vscode-web-extension"
+      ],
+      "areas": [
+        "concerto"
       ],
       "github": "ekarademir"
     },
@@ -357,8 +558,21 @@
       ],
       "maintains": [
         "accordproject/concerto",
+        "accordproject/concerto-cli",
+        "accordproject/concerto-codegen",
+        "accordproject/concerto-conformance",
+        "accordproject/concerto-docs",
+        "accordproject/concerto-dotnet",
+        "accordproject/concerto-metamodel",
+        "accordproject/concerto-playground",
         "accordproject/concerto-rust",
-        "accordproject/concerto-dotnet"
+        "accordproject/concerto-tree-sitter",
+        "accordproject/concerto-validate-rs",
+        "accordproject/zed-concerto",
+        "accordproject/vscode-web-extension"
+      ],
+      "areas": [
+        "concerto"
       ],
       "github": "jamieshorten"
     },
@@ -369,9 +583,179 @@
       ],
       "maintains": [
         "accordproject/concerto",
-        "accordproject/template-archive"
+        "accordproject/concerto-cli",
+        "accordproject/concerto-codegen",
+        "accordproject/concerto-conformance",
+        "accordproject/concerto-docs",
+        "accordproject/concerto-dotnet",
+        "accordproject/concerto-metamodel",
+        "accordproject/concerto-playground",
+        "accordproject/concerto-rust",
+        "accordproject/concerto-tree-sitter",
+        "accordproject/concerto-validate-rs",
+        "accordproject/zed-concerto",
+        "accordproject/vscode-web-extension",
+        "accordproject/template-engine",
+        "accordproject/template-archive",
+        "accordproject/template-playground",
+        "accordproject/template-cli",
+        "accordproject/template-compiler",
+        "accordproject/cicero-template-library",
+        "accordproject/markdown-transform",
+        "accordproject/web-components",
+        "accordproject/models",
+        "accordproject/techdocs"
+      ],
+      "areas": [
+        "concerto",
+        "templates",
+        "frontend"
       ],
       "github": "sanketshevkar"
+    },
+    {
+      "name": "Stefan Blaginov",
+      "roles": [
+        "maintainer"
+      ],
+      "maintains": [
+        "accordproject/concerto",
+        "accordproject/concerto-cli",
+        "accordproject/concerto-codegen",
+        "accordproject/concerto-conformance",
+        "accordproject/concerto-docs",
+        "accordproject/concerto-dotnet",
+        "accordproject/concerto-metamodel",
+        "accordproject/concerto-playground",
+        "accordproject/concerto-rust",
+        "accordproject/concerto-tree-sitter",
+        "accordproject/concerto-validate-rs",
+        "accordproject/zed-concerto",
+        "accordproject/vscode-web-extension"
+      ],
+      "areas": [
+        "concerto"
+      ],
+      "github": "stefanblaginov"
+    },
+    {
+      "name": "Jay Guwalani",
+      "roles": [
+        "maintainer"
+      ],
+      "maintains": [
+        "accordproject/apap"
+      ],
+      "areas": [
+        "apap"
+      ],
+      "github": "JayDS22"
+    }
+  ],
+  "maintainer_groups": [
+    {
+      "area": "concerto",
+      "team": "accordproject/maintainers-concerto",
+      "repos": [
+        "accordproject/concerto",
+        "accordproject/concerto-cli",
+        "accordproject/concerto-codegen",
+        "accordproject/concerto-conformance",
+        "accordproject/concerto-docs",
+        "accordproject/concerto-dotnet",
+        "accordproject/concerto-metamodel",
+        "accordproject/concerto-playground",
+        "accordproject/concerto-rust",
+        "accordproject/concerto-tree-sitter",
+        "accordproject/concerto-validate-rs",
+        "accordproject/zed-concerto",
+        "accordproject/vscode-web-extension"
+      ],
+      "maintainers": [
+        "mttrbrts",
+        "dselman",
+        "jonathan-casey",
+        "ekarademir",
+        "jamieshorten",
+        "sanketshevkar",
+        "DianaLease",
+        "stefanblaginov"
+      ]
+    },
+    {
+      "area": "templates",
+      "team": "accordproject/maintainers-templates",
+      "repos": [
+        "accordproject/template-engine",
+        "accordproject/template-archive",
+        "accordproject/template-playground",
+        "accordproject/template-cli",
+        "accordproject/template-compiler",
+        "accordproject/cicero-template-library",
+        "accordproject/markdown-transform",
+        "accordproject/web-components",
+        "accordproject/models"
+      ],
+      "maintainers": [
+        "mttrbrts",
+        "dselman",
+        "sanketshevkar",
+        "niallroche"
+      ]
+    },
+    {
+      "area": "apap",
+      "team": "accordproject/maintainers-apap",
+      "repos": [
+        "accordproject/apap"
+      ],
+      "maintainers": [
+        "dselman",
+        "mttrbrts",
+        "niallroche",
+        "JayDS22"
+      ]
+    },
+    {
+      "area": "community",
+      "team": "accordproject/maintainers-community",
+      "repos": [
+        "accordproject/techdocs",
+        "accordproject/technical-steering-committee",
+        "accordproject/governance",
+        "accordproject/.github",
+        "accordproject/skills",
+        "accordproject/virtual-agent-org",
+        "accordproject/pr-triage-board-bot",
+        "accordproject/vimeo-summary",
+        "accordproject/org-metrics-dashboard"
+      ],
+      "maintainers": [
+        "mttrbrts",
+        "dselman",
+        "tbrooke",
+        "martinhalford",
+        "DianaLease",
+        "niallroche",
+        "jonathan-casey"
+      ]
+    },
+    {
+      "area": "frontend",
+      "team": "accordproject/maintainers-frontend",
+      "repos": [
+        "accordproject/concerto-playground",
+        "accordproject/concerto-docs",
+        "accordproject/techdocs",
+        "accordproject/template-playground",
+        "accordproject/web-components"
+      ],
+      "maintainers": [
+        "DianaLease",
+        "sanketshevkar",
+        "mttrbrts",
+        "dselman"
+      ]
     }
   ],
   "agents": {
@@ -394,10 +778,6 @@
         "weekly_update": {
           "model": "claude-sonnet-5-5",
           "effort": "medium"
-        },
-        "follow_up": {
-          "model": "claude-sonnet-5-5",
-          "effort": "low"
         }
       }
     },

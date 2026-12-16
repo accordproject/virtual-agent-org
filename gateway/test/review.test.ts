@@ -54,6 +54,7 @@ describe("CI approval for fork PRs", () => {
   it.each([
     ["uses pull_request_target", [{ path: ".github/workflows/t.yml", text: "on: pull_request_target\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n" }]],
     ["runs on a self-hosted runner", [{ path: ".github/workflows/t.yml", text: "on: pull_request\njobs:\n  t:\n    runs-on: self-hosted\n    steps:\n      - run: echo\n" }]],
+    ["call a workflow in another repo", [{ path: ".github/workflows/t.yml", text: "on: pull_request\njobs:\n  t:\n    uses: some-org/shared/.github/workflows/ci.yml@main\n" }]],
     ["can't be read", null],
   ] as const)("queues for Matt when the repo's workflows %s", async (_why, workflows) => {
     const { gh, approved } = fakeGh(["src/parser.ts"], undefined, undefined, workflows as any);
@@ -724,7 +725,7 @@ describe("labelling PRs (decision 41)", () => {
   });
 });
 
-describe("approving maintainers' low-risk PRs (decision 85)", () => {
+describe("approving maintainers' low-risk PRs (decision 87)", () => {
   const T = "accordproject/concerto#12";
   const REF = { owner: "accordproject", repo: "concerto", number: 12 };
   const AA = { mode: "shadow" as const, repos: {}, kinds: ["docs", "typo", "test"], min_confidence: 8, daily_cap: 3 };

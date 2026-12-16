@@ -221,7 +221,7 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
 - Typed findings and their outcomes live in the gateway's database, so the share of
   findings maintainers act on is computed, not estimated.
 
-**36. Who posts PR reviews** · RESOLVED (amended by 85): the gateway, as a second `auto` kind
+**36. Who posts PR reviews** · RESOLVED (amended by 87): the gateway, as a second `auto` kind
 
 - The review check submits its confirmed findings with `submit_review`, and the gateway
   posts them as one review that only comments: it never approves or requests changes.
@@ -1050,7 +1050,44 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
 - A credential error from a session started before its agent's vault was replaced no
   longer alerts the owner (it compares the session's `vault_ids` with the agent's).
 
-**85. Approving maintainers' low-risk PRs** · RESOLVED (amends 36): shadow first
+**85. Maintainers come from the TSC's registry, and nudges go to the area's team** · RESOLVED (amends 17)
+
+- The TSC keeps the project's maintainer registry, `maintainers.yaml` in the
+  technical-steering-committee repo: areas, each with its repos, its GitHub team (such as
+  `maintainers-concerto`) and its maintainers. It is the source of truth for who
+  maintains what. `config/people.yaml` had kept a second list, which drifted from it.
+- `config/maintainers.yaml` is a copy of the registry, made by `npm run maintainers:pull`
+  with a header naming the registry commit. Compile and the tests read the copy, so they
+  run offline. A CI job (`maintainers`) fails while the copy is behind the registry; it
+  is separate from the tests, so a registry change does not fail unrelated PRs.
+- `people.yaml` now lists only the owner and TSC members. Compile adds every active
+  maintainer from the registry, matched by GitHub login, with the repos and areas they
+  maintain; someone only in the registry is added under the registry's name, which keys
+  their ids in `people.ids.yaml`. `people.yaml` may no longer give the maintainer role or
+  `maintains`. Emeritus maintainers are left out. As before, a listed person reaches the
+  network only once the owner adds their ids.
+- `discord.ops` takes a maintainer team in `mention` (`accordproject/maintainers-concerto`
+  or `maintainers-concerto`) and pings each of its maintainers who has a Discord id. The
+  card lists the team and anyone not pinged for want of an id. Mira's nudges name the
+  team of the PR's repo, so they reach the whole area. Not chosen: an @mention of the team
+  on GitHub, since nudges stay private.
+- The deploy workflow loads people's ids when `maintainers.yaml` changes, as it does for
+  `people.yaml`.
+
+**86. Mira's failed-CI comments are recorded with a reason** · RESOLVED (amends 63)
+
+- Decision 63 lets Mira comment once, with her own GitHub tools, on a PR whose CI a
+  person's change broke. The gateway had no reason for such a comment, so each one was
+  recorded as a public action without a decision id, the gate measure for leaving
+  Phase 1. Eight of the nine flagged writes from 2 to 15 December 2026 were comments.
+- A comment Mira posts in a session started by a failed-CI wake, on that wake's PR, is
+  now recorded as gateway-internal with the reason "CI comment". Only the first in the
+  session counts; a second comment, or one on any other PR or issue, stays flagged.
+- `ui_get`, a read tool of the GitHub MCP server, is no longer counted as a write.
+- Not chosen: posting CI comments through `github.comment` as the project bot, which
+  would need an approval card or a new `auto` kind; checking flagged writes by hand.
+
+**87. Approving maintainers' low-risk PRs** · RESOLVED (amends 36): shadow first
 
 - Every merge waits for the owner's card, and most of the wait is on small docs and test
   PRs from people who already maintain the repo. A new `auto` kind, `github.approve_pr`,
@@ -1062,15 +1099,15 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
   but never posted (PyTorch's GreenLight); and a funnel of cheap, deterministic checks
   before the model, where only an allowlist of safe change types qualifies and any one
   risk signal sends the PR to a person (Meta's RADAR). Start strict, loosen with evidence.
-- The gates, all of which must pass: the author is a maintainer of the repo in
-  `people.yaml`, and not a bot; the risk band is low; the PR has exactly one `ai/kind`
-  label, and it is in `kinds` (docs, typo, test); the posted review has no blocking or
-  should-fix finding and no finding in `security` or `api_compat`; the review check
-  rated the change safe with confidence of at least `min_confidence` (8 of 10); decision
-  35's merge checks pass at the reviewed head, apart from approval (a PR GitHub reports
-  blocked counts as passing, since a missing approval blocks it); the PR has no reverted
-  or follow-up outcome; and approvals aren't paused. Every verdict lists all the gates it
-  failed.
+- The gates, all of which must pass: the author is a maintainer of the repo in the TSC's
+  maintainer registry (decision 85), and not a bot; the risk band is low; the PR has
+  exactly one `ai/kind` label, and it is in `kinds` (docs, typo, test); the posted
+  review has no blocking or should-fix finding and no finding in `security` or
+  `api_compat`; the review check rated the change safe with confidence of at least
+  `min_confidence` (8 of 10); decision 35's merge checks pass at the reviewed head,
+  apart from approval (a PR GitHub reports blocked counts as passing, since a missing
+  approval blocks it); the PR has no reverted or follow-up outcome; and approvals aren't
+  paused. Every verdict lists all the gates it failed.
 - The review check's assessment (`safe_change`, `confidence`, `why`) is one input to the
   gateway's decision, never the decision; a missing or malformed one counts as not safe.
   `safe_change` covers only docs or comments, added tests, formatting, typo fixes,

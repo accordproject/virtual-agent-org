@@ -1,4 +1,4 @@
-// Standardises the low-risk paths block in each repo's CODEOWNERS (decision 85, and the
+// Standardises the low-risk paths block in each repo's CODEOWNERS (decision 87, and the
 // TSC's low-risk changes policy). Docs and tests get no code owner, so one approving
 // review from anyone with write access is enough for a PR that only touches them; the
 // files that steer CI, builds, dependencies and reviewers keep the repo's default owners.

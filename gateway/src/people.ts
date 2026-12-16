@@ -60,12 +60,12 @@ export function displayName(ctx: Ctx, platform: Platform, id: string | number | 
 
 const ROLE_LABELS: Record<string, string> = { owner: "TSC chair", tsc_member: "TSC member", maintainer: "maintainer" };
 
-/** "Jamie Shorten (maintainer of accordproject/concerto)", for Ada and /whoami. */
+/** "Jamie Shorten (maintainer of concerto)", for Ada and /whoami: the registry areas they maintain. */
 export function describePerson(ctx: Ctx, platform: Platform, id: string | number | undefined): string {
   const p = findPerson(ctx, platform, id);
   if (!p) return displayName(ctx, platform, id);
   const labels = (p.roles ?? []).map((r) =>
-    r === "maintainer" && p.maintains?.length ? `maintainer of ${p.maintains.join(", ")}` : ROLE_LABELS[r] ?? r,
+    r === "maintainer" && p.areas?.length ? `maintainer of ${p.areas.join(", ")}` : ROLE_LABELS[r] ?? r,
   );
   return labels.length ? `${p.name} (${labels.join(", ")})` : p.name;
 }
