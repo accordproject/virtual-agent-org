@@ -383,6 +383,107 @@ const githubRelease: ActionSpec = {
   },
 };
 
+// ---- release proposals (decision 88) --------------------------------------------------
+
+/** A release version tag: 1.2.3 or v1.2.3, optionally with a pre-release suffix. */
+const RELEASE_TAG = /^v?\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
+
+/**
+ * Why a draft release can't be created now, or [] when it can (decision 88): the default
+ * branch is still at the commit the release was proposed for, the tag doesn't exist, and
+ * no draft is already waiting for a maintainer. Run when Felix asks and again just before
+ * the draft is made.
+ */
+export async function releaseDraftProblems(ctx: Ctx, target: string, payload: Payload): Promise<string[]> {
+  const ref = parseTarget(target) as Required<RepoRef>;
+  const gh = await ctx.github();
+  const tag = payload.tag as string;
+  const sha = payload.sha as string;
+  const [head, exists, drafts] = await Promise.all([gh.defaultHead(ref), gh.tagExists(ref, tag), gh.draftReleases(ref)]);
+  const problems: string[] = [];
+  if (!head.sha.startsWith(sha)) problems.push(`${head.branch} has moved on to ${head.sha.slice(0, 7)} since ${sha.slice(0, 7)}: review the new commits first`);
+  if (exists) problems.push(`the tag ${tag} already exists`);
+  if (drafts.length) problems.push(`a draft release is already waiting for a maintainer (${drafts.map((d) => `${d.tag_name}: ${d.html_url}`).join(", ")})`);
+  return problems;
+}
+
+/** The registry teams that maintain a repo, and who in them the bot can ping on Discord. */
+function repoMaintainers(ctx: Ctx, repo: string): { teams: string[]; names: string[]; notPinged: string[] } {
+  const groups = (ctx.network.maintainer_groups ?? []).filter((g) => g.repos.some((r) => r.toLowerCase() === repo.toLowerCase()));
+  const names: string[] = [];
+  const notPinged: string[] = [];
+  for (const login of new Set(groups.flatMap((g) => g.maintainers))) {
+    const p = findPerson(ctx, login);
+    if (p?.discord) names.push(p.name);
+    else notPinged.push(p?.name ?? login);
+  }
+  return { teams: groups.map((g) => g.team), names, notPinged };
+}
+
+const githubReleaseDraft: ActionSpec = {
+  executor: "github",
+  validate(ctx, target, payload) {
+    const f = new Fields(payload);
+    const ref = repoTarget(ctx, target, f.problems, "none");
+    const tag = f.text("tag", { required: true });
+    if (tag && !RELEASE_TAG.test(tag)) f.problems.push("payload.tag must be a version such as v1.2.3 or 1.2.3, matching the repo's earlier tags");
+    const name = f.text("name", { max: 200 });
+    const body = f.text("body", { required: true, aliases: NOTES_ALIASES.slice(1), max: 125_000 });
+    const sha = f.sha("sha");
+    f.done();
+    return { target: refString(ref!), payload: compact({ tag, name, body, sha }) };
+  },
+  describe(target, p) {
+    const notes = pick(p, NOTES_ALIASES);
+    return withRest(
+      {
+        lines: [
+          `Draft release: ${target}`,
+          `Tag: ${str(p.tag) || "(none)"} · at ${str(p.sha).slice(0, 7) || "(no sha)"} on the default branch`,
+          ...(p.name ? [`Name: ${str(p.name)}`] : []),
+          "A maintainer publishes it on GitHub, or deletes it. Publishing releases to npm.",
+        ],
+        blocks: notes ? [{ title: "Release notes", text: notes }] : [],
+      },
+      p,
+      ["tag", "name", "sha", ...pickKey(p, NOTES_ALIASES)],
+    );
+  },
+  async execute(ctx, d, { target, payload }) {
+    if (ctx.dryRun) return { ok: true, result: `DRY RUN: would draft release ${str(payload.tag)} of ${target}` };
+    const problems = await releaseDraftProblems(ctx, target, payload);
+    if (problems.length) return { ok: false, result: `Not drafted: ${problems.join("; ")}` };
+    const ref = parseTarget(target)!;
+    // Always a draft (decision 88): only a maintainer, on GitHub, publishes it.
+    const r = await (await ctx.github()).release(ref, {
+      tag: payload.tag as string,
+      name: payload.name as string | undefined,
+      body: payload.body as string,
+      target: payload.sha as string,
+      draft: true,
+    });
+    const m = repoMaintainers(ctx, target);
+    let pinged = "";
+    if (ctx.discordOps.configured && m.names.length) {
+      const ids = resolveMentions(ctx, m.names).ids;
+      const lines = [
+        `Draft release ${str(payload.tag)} of ${target} is ready for a maintainer${m.teams.length ? ` (${m.teams.join(", ")})` : ""}: ${r.html_url}`,
+        "Check the version and notes, then publish it on GitHub, which releases it to npm, or delete the draft.",
+        ...(m.notPinged.length ? [`Not pinged (no Discord id): ${m.notPinged.join(", ")}`] : []),
+      ];
+      try {
+        await ctx.discordOps.post(lines.join("\n"), ids);
+        pinged = `; pinged ${m.names.join(", ")}`;
+      } catch (e) {
+        pinged = `; the Discord ping failed (${e instanceof Error ? e.message : String(e)})`;
+      }
+    } else {
+      pinged = m.teams.length ? "; no maintainer could be pinged on Discord" : "; no maintainer team in the registry for this repo";
+    }
+    return { ok: true, result: `Drafted: ${r.html_url}${pinged}` };
+  },
+};
+
 const githubApproveCi: ActionSpec = {
   executor: "github",
   validate(ctx, target, payload) {
@@ -1035,6 +1136,7 @@ export const ACTIONS: Record<string, ActionSpec> = {
   "github.comment": githubComment,
   "github.first_response": githubFirstResponse,
   "github.release": githubRelease,
+  "github.release_draft": githubReleaseDraft,
   "github.approve_ci": githubApproveCi,
   "github.rerun_ci": githubRerunCi,
   "github.fix_pr": githubFixPr,

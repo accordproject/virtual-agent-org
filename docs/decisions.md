@@ -1162,6 +1162,34 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
   aren't maintainers, since review is how they learn and grow into maintainers; and bot
   or Felix PRs as a class, which shadow data may support later.
 
+**88. A release manager: Felix proposes releases as drafts that maintainers publish** · RESOLVED (amends 63)
+
+- In the repos in scope, publishing a GitHub release starts the workflow that
+  publishes the packages to npm. So a published release is an npm publish, and a
+  draft release, seen only by people with write access, changes nothing.
+- Felix, first designed as "Release & CI", takes on release management now, alongside
+  his CI fixes, rather than in Phase 3. A weekly run (`felix-releases`) reads each repo
+  in scope: the commits on the default branch since the last release, and CI at its
+  head. Where there are releasable changes, he proposes the next version from the
+  commits' Conventional Commits types, with release notes.
+- He asks with a new action kind, `github.release_draft`, which is `auto` by the
+  owner's decision. The gateway checks that the default branch is still at the commit
+  Felix read, that the tag is new, and that no draft is already waiting. It checks
+  again just before it acts, then always makes a draft, never a published release. It
+  then pings the repo's maintainer team, from the TSC registry, in #agent-ops.
+- A maintainer reviews the draft and publishes it on GitHub, with their own rights, or
+  deletes it. The network never publishes: the approval is the maintainer's, so the
+  owner sees no card, and no rule about who approves in the network changes.
+- All repos in scope from the start, not a pilot on one. The measure is the share of
+  drafts maintainers publish, and of those the share published unchanged.
+- Felix proposes stable versions only. Pre-releases, and repos whose last release was
+  one, stay with the maintainers. `github.release`, a published release on the
+  owner's high-risk card, is unchanged.
+- Not chosen: a card to the owner before each draft, which would make every release
+  wait on two approvals; the owner publishing directly, which takes the decision away
+  from maintainers; a new agent without a shell, which would add a spec, a vault and a
+  token for a job that fits Felix's original role.
+
 **89. Maintainers decide changes to their own repos** · RESOLVED (amends 15B)
 
 - Maintainers in the TSC registry, with a Discord id, get read-and-ask access like other
