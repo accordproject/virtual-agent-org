@@ -128,6 +128,11 @@
       "risk": "high",
       "executor": "github"
     },
+    "github.release_draft": {
+      "risk": "low",
+      "executor": "github",
+      "auto": true
+    },
     "github.approve_ci": {
       "risk": "low",
       "executor": "github",
@@ -919,10 +924,11 @@
     },
     "felix": {
       "name": "felix",
-      "title": "CI Fixes",
+      "title": "Releases & CI Fixes",
       "phase": 1,
       "requestable": [
-        "github.fix_pr"
+        "github.fix_pr",
+        "github.release_draft"
       ],
       "model": "claude-sonnet-5-5",
       "effort": "high"

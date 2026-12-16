@@ -1,7 +1,7 @@
 // Handlers for the custom tools agents call. The gateway is the enforcement point:
 // it checks who may call what before doing anything.
 
-import { ActionInvalid, DEPENDENCY_FILE, actionRisk, isDependencyBot, safeJson, validateAction, type Normalised } from "./actions";
+import { ActionInvalid, DEPENDENCY_FILE, actionRisk, isDependencyBot, releaseDraftProblems, safeJson, validateAction, type Normalised } from "./actions";
 import { AgentUnavailable, postDecision, refreshDecisionCard, resendDecisionCard, sendAgentMessage, startSession, taskModel } from "./agents";
 import { PR_HISTORY, addMonths, communityStats, iso, startOfDay } from "./community";
 import { changeBudget, missingEvidence, proposalGuard, repeatEvidence, submitChange } from "./changes";
@@ -534,6 +534,17 @@ async function requestAction(ctx: Ctx, agent: string, sessionId: string, input: 
     if (kind === "github.rerun_ci" && ctx.network.action_kinds[kind]?.auto && declared !== "high" && !member) {
       const d = await ctx.db.createDecision({ agent, kind, target: n.target, summary: s(input.summary, "summary").slice(0, 200), rationale: s(input.rationale, "rationale"), risk: "low", payload: n.payload, session_id: sessionId });
       const r = await runAuto(ctx, d, "re-run automatically: a tracked PR's failed runs at its current head, once per head (decision 63)");
+      return `${d.id} ${r.ok ? "done" : "failed"}: ${r.result}`;
+    }
+  }
+  if (kind === "github.release_draft") {
+    // Decision 88: checked now and again before it runs; made without Matt, since a
+    // draft changes nothing until a maintainer publishes it on GitHub.
+    const problems = await releaseDraftProblems(ctx, n.target, n.payload);
+    if (problems.length) throw new ToolError(`Not drafted:\n- ${problems.join("\n- ")}\nDon't retry for this repo in this session; report it.`);
+    if (ctx.network.action_kinds[kind]?.auto && declared !== "high" && !member) {
+      const d = await ctx.db.createDecision({ agent, kind, target: n.target, summary: s(input.summary, "summary").slice(0, 200), rationale: s(input.rationale, "rationale"), risk: "low", payload: n.payload, session_id: sessionId });
+      const r = await runAuto(ctx, d, "drafted automatically: a maintainer publishes it on GitHub (decision 88)");
       return `${d.id} ${r.ok ? "done" : "failed"}: ${r.result}`;
     }
   }

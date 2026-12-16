@@ -99,5 +99,5 @@ agents:
   juno: 2
   sage: 1
   kit: 3
-  felix: 1    # early, for one job: fixing failed CI on tracked PRs (decision 63)
+  felix: 1    # early: fixing failed CI on tracked PRs (decision 63) and release drafts (decision 88)
   nell: 3

@@ -9,7 +9,7 @@ is public: write as if anyone can read it.
 A network of Claude Managed Agents that helps run the Accord Project. Matt Roberts
 (TSC chair, the owner) instructs **Ada**, the Chief of Staff, from Telegram or Discord.
 Ada delegates to specialists (Mira, Vera, Otto, Sage and Mandla in Phase 1, with
-Felix for CI fixes only; Rosa, Juno, Kit, Nell later). A Cloudflare Worker, the **gateway**, connects
+Felix for CI fixes and release drafts; Rosa, Juno, Kit, Nell later). A Cloudflare Worker, the **gateway**, connects
 everything: it runs the agents' custom tools, holds the decision queue, executes
 approved actions with its own credentials, and keeps the audit log.
 
@@ -34,7 +34,9 @@ feature easier.
    `github.first_response` (decision 78), Mira's first response to a PR or issue the
    project hasn't answered, after the gateway checks its text, and `github.approve_pr`
    (decision 87), which the gateway alone creates to approve a maintainer's low-risk PR
-   once every gate in `config/review.yaml` passes; it never merges. Adding another
+   once every gate in `config/review.yaml` passes; it never merges, and
+   `github.release_draft` (decision 88), Felix's proposed release, which the gateway
+   only ever creates as a draft for a maintainer to publish on GitHub. Adding another
    `auto` kind is Matt's decision.
 4. **Agents never block.** `request_action` returns a decision id at once.
 5. **Owner rights** come only from the `OWNER_TELEGRAM_ID` and `OWNER_DISCORD_ID`
@@ -183,7 +185,10 @@ only for a fork without the workflow, or when a run fails.
   - CI fixes (decision 63): Felix reading failed jobs' logs through the GitHub MCP
     server with an Actions-read token; the re-run endpoint (`rerunFailedJobs`); and
     the App's commit and PR calls for a fix into a PR's branch (`proposeFix`), all in
-    `github.ts`.
+    `github.ts`;
+  - release drafts (decision 88): the App's release calls (`tagExists`,
+    `draftReleases`, and `release` with `draft: true`), which need Contents: write,
+    and Felix reading releases and commits through the GitHub MCP server.
 - **GitHub App permissions** the gateway now needs: Contents, Pull requests and
   Actions, all read and write.
 - **Decision 10** (open): long-term funding for the API credits.

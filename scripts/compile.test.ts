@@ -56,7 +56,7 @@ test("validate keeps maintainers out of people.yaml and checks the registry", ()
 test("validate allows auto only for the kinds the gateway checks itself", () => {
   const cfg = loadAll();
   const permissions = { ...cfg.permissions, action_kinds: { ...cfg.permissions.action_kinds, "github.merge": { risk: "medium" as const, executor: "github" as const, auto: true } } };
-  assert.ok(validate({ ...cfg, permissions }).includes("action kind github.merge: auto is only allowed for github.approve_ci, github.review, github.rerun_ci, github.first_response and github.approve_pr"));
+  assert.ok(validate({ ...cfg, permissions }).includes("action kind github.merge: auto is only allowed for github.approve_ci, github.review, github.rerun_ci, github.first_response, github.approve_pr and github.release_draft"));
   assert.deepEqual(validate(cfg), []);
 });
 

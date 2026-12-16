@@ -114,6 +114,17 @@ schedules:
     prompt: >
       Write this week's WG news brief, following "Standing work" in your instructions.
 
+  # Felix's release proposals (decision 88). His CI fixes have no schedule: the gateway
+  # starts them (decision 63).
+  - name: felix-releases
+    agent: felix
+    cron: "41 10 * * 1"         # Mondays 10:41: maintainers see drafts early in the week
+    budget_usd: 2.00
+    prompt: >
+      Run the weekly release run: for each repo in scope, propose the next release as a
+      draft where there are releasable changes, following "Proposing releases" in your
+      instructions.
+
   # Phase 2+
   - name: rosa-community
     agent: rosa
@@ -133,9 +144,6 @@ schedules:
     cron: "0 10 * * 2"
     budget_usd: 2.00
     prompt: Check security posture and progress the training plan.
-
-  # Felix has no schedule: in Phase 1 he works only on CI fixes the gateway starts for
-  # PRs the network tracks (decision 63). No CI health sweeps, no releases.
 
   - name: nell-weekly
     agent: nell
