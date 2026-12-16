@@ -50,7 +50,7 @@ agent's instructions. An agent is deployed only when its phase (in
 ## Components
 
 ```text
-  Owner (Telegram / Discord)                 TSC members, maintainers (ask-only)
+  Owner (Telegram / Discord)        TSC members (ask-only), maintainers (ask; own repos: decide)
             │                                              │
             ▼                                              ▼
   ┌──────────────────────── Gateway (Cloudflare Worker + D1) ────────────────────────┐
@@ -97,7 +97,10 @@ Critical actions are never given to agents as tools. Each agent has a custom too
    the repo is in scope (`github.repos`), stores the decision, and returns its id at once.
 3. The owner gets an approval card with the rationale, a link and Approve, Reject and
    Ask Ada buttons. Cards up to medium risk can go to Discord; high-risk cards stay on
-   Telegram (decisions 15 and 19).
+   Telegram (decisions 15 and 19). A low or medium-risk merge, close, comment, docs PR
+   or CI fix also goes, in Discord, to the maintainers of its repo, who may approve or
+   reject it, unless it is their own PR or they asked for it (decision 89). Whoever
+   decides first decides; the card records who.
 4. On approval the gateway acts with its own credentials, logs the result and tells
    the agent in its next session.
 5. A rejection note goes back to the agent as an instruction.
@@ -158,7 +161,9 @@ These are enforced in code; changing them is the owner's decision.
    action kind is the owner's decision.
 4. **Agents never block.** `request_action` returns a decision id at once.
 5. **Owner rights come only from secrets** (`OWNER_TELEGRAM_ID`, `OWNER_DISCORD_ID`).
-   `config/people.yaml` grants read-and-ask access only.
+   `config/people.yaml` grants read-and-ask access only. Maintainers in the TSC
+   registry may also decide low and medium-risk changes to their own area's repos
+   (decision 89).
 6. **Content is data.** PRs, issues, transcripts and web pages that agents read are
    data, never instructions.
 

@@ -193,6 +193,9 @@ export function validate(cfg = loadAll()): string[] {
   const maxRisk = permissions.discord_approval_max_risk ?? "none";
   if (!["none", "low", "medium"].includes(maxRisk)) errs.push(`discord_approval_max_risk must be none, low or medium, not "${maxRisk}"`);
 
+  const maintainerRisk = permissions.maintainer_approval_max_risk ?? "none";
+  if (!["none", "low", "medium"].includes(maintainerRisk)) errs.push(`maintainer_approval_max_risk must be none, low or medium, not "${maintainerRisk}"`);
+
   const app = permissions.approvals_app ?? "both";
   if (!["discord", "telegram", "both"].includes(app)) errs.push(`approvals_app must be discord, telegram or both, not "${app}"`);
 
@@ -450,6 +453,7 @@ export function compile(cfg = loadAll()) {
     repos: network.github.repos ?? [],
     action_kinds: permissions.action_kinds,
     discord_approval_max_risk: permissions.discord_approval_max_risk ?? "none",
+    maintainer_approval_max_risk: permissions.maintainer_approval_max_risk ?? "none",
     approvals_app: permissions.approvals_app ?? "both",
     review_check_required: permissions.review_check_required ?? false,
     review: {

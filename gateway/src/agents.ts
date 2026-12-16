@@ -2,6 +2,7 @@ import type { ModelChoice } from "./config";
 import { cap, type Ctx } from "./context";
 import type { Decision, SentMessage, SessionRow, StartedBy } from "./db";
 import { decisionButtons, decisionCard, discordCard, discordCardFits } from "./format";
+import { postMaintainerCards } from "./maintainerApprovals";
 import { ManagedAgentsError } from "./managed";
 import { riskAtMost } from "./risk";
 
@@ -136,6 +137,8 @@ export function discordApprovable(ctx: Ctx, d: Decision): boolean {
  * fails to deliver, goes to Telegram, so no decision is ever lost.
  */
 export async function postDecision(ctx: Ctx, d: Decision) {
+  // Decision 89: maintainers who may decide it on their own repo get the card too.
+  await postMaintainerCards(ctx, d);
   const app = ctx.network.approvals_app ?? "both";
   const onDiscord = app !== "telegram" && (await postDiscordCard(ctx, d));
   if (onDiscord && app === "discord") return;

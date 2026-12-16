@@ -1,5 +1,6 @@
 // Who is speaking, on any platform. Owner rights come only from the
 // OWNER_TELEGRAM_ID and OWNER_DISCORD_ID secrets; people.yaml grants read-and-ask access.
+// Maintainers' approvals on their own repos (decision 89) are in maintainerApprovals.ts.
 
 import type { NetworkConfig, Person } from "./config";
 import type { Ctx } from "./context";
