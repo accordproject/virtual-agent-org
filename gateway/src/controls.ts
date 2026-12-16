@@ -1,4 +1,5 @@
-// Owner controls: approve, reject, pause, resume, stop, revoke.
+// Owner controls: approve, reject, pause, resume, stop, revoke. Approve and reject also
+// serve a maintainer deciding on their own repo (decision 89), who is named in `by`.
 
 import { messageAgent, refreshDecisionCard, type ReplyTo } from "./agents";
 import { cap, type Ctx } from "./context";
@@ -11,10 +12,10 @@ function deploymentsFor(ctx: Ctx, agent: string): string[] {
     .map((d) => d.id);
 }
 
-export async function approve(ctx: Ctx, id: string): Promise<string> {
-  if (!(await ctx.db.decide(id, "approved"))) return `${id} is not open.`;
+export async function approve(ctx: Ctx, id: string, by?: string): Promise<string> {
+  if (!(await ctx.db.decide(id, "approved", by ? `Approved by ${by}, maintainer` : undefined))) return `${id} is not open.`;
   const d = (await ctx.db.getDecision(id))!;
-  await ctx.db.audit({ agent: d.agent, session_id: d.session_id ?? undefined, event_type: "owner.approved", detail: { id } });
+  await ctx.db.audit({ agent: d.agent, session_id: d.session_id ?? undefined, event_type: by ? "maintainer.approved" : "owner.approved", detail: by ? { id, by } : { id } });
   try {
     const r = await executeDecision(ctx, d);
     if (!r.manual) await ctx.db.markExecuted(id, r.ok, r.result);
@@ -36,7 +37,8 @@ async function followUpFailure(ctx: Ctx, id: string) {
   if (failed) await wakeAda(ctx, { kind: "decision", decision: failed });
 }
 
-export async function reject(ctx: Ctx, id: string, note?: string): Promise<string> {
+export async function reject(ctx: Ctx, id: string, note?: string, by?: string): Promise<string> {
+  if (by) note = `Rejected by ${by}, maintainer${note ? `: ${note}` : ""}`;
   if (!(await ctx.db.decide(id, "rejected", note))) {
     // Allow a note to be added after the reject tap.
     const d = await ctx.db.getDecision(id);
@@ -48,7 +50,7 @@ export async function reject(ctx: Ctx, id: string, note?: string): Promise<strin
     return `${id} is not open.`;
   }
   const d = (await ctx.db.getDecision(id))!;
-  await ctx.db.audit({ agent: d.agent, session_id: d.session_id ?? undefined, event_type: "owner.rejected", detail: { id, note } });
+  await ctx.db.audit({ agent: d.agent, session_id: d.session_id ?? undefined, event_type: by ? "maintainer.rejected" : "owner.rejected", detail: by ? { id, note, by } : { id, note } });
   if (d.kind === "tool.confirm" && d.session_id && d.tool_use_id) {
     await ctx.managed.sendToolConfirmation(
       d.session_id,

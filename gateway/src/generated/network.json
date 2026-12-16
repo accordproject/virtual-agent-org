@@ -199,6 +199,7 @@
     }
   },
   "discord_approval_max_risk": "medium",
+  "maintainer_approval_max_risk": "medium",
   "approvals_app": "discord",
   "review_check_required": true,
   "review": {

@@ -1189,3 +1189,23 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
   wait on two approvals; the owner publishing directly, which takes the decision away
   from maintainers; a new agent without a shell, which would add a spec, a vault and a
   token for a job that fits Felix's original role.
+
+**89. Maintainers decide changes to their own repos** · RESOLVED (amends 15B)
+
+- Maintainers in the TSC registry, with a Discord id, get read-and-ask access like other
+  members, with the member limit unchanged at 20 messages a day, and `/queue` and
+  `/status` as they were.
+- They may also approve or reject a decision on a repo in their area, from Discord:
+  a merge, close, comment, docs PR or CI fix, at low or medium risk
+  (`maintainer_approval_max_risk`). The gateway DMs them the card when it is queued,
+  and `/queue` sends them the cards they may decide.
+- Never: a high-risk decision, any other kind, a decision on their own PR or issue
+  (checked against GitHub on every tap; if GitHub can't be read, the decision stays with
+  the owner), or work they asked the network for. A card too long to show in full in
+  Discord stays with the owner.
+- The owner still gets every card. Whoever decides first decides; the card's note and
+  the audit (`maintainer.approved`, `maintainer.rejected`) name the maintainer.
+- Owner rights still come only from the secrets. Setting the ceiling to `none` turns
+  maintainers' approvals off.
+- Not chosen: maintainers approving high risk, which keeps releases, permissions and
+  spending with the owner; approvals for every TSC member, who don't maintain the repos.
