@@ -98,6 +98,8 @@ export interface NetworkConfig {
   discord_channels?: { announcements?: string; agent_ops?: string };
   /** Highest risk the owner may approve from Discord (decision 15B). Absent = Telegram only. */
   discord_approval_max_risk?: Exclude<RiskCeiling, "high">;
+  /** Highest risk a maintainer may approve, on their own area's repos, from Discord (decision 89). Absent = none. */
+  maintainer_approval_max_risk?: Exclude<RiskCeiling, "high">;
   /** Where approval cards go. discord: Discord-approvable cards go only to Discord. Absent = both. */
   approvals_app?: "discord" | "telegram" | "both";
   /** Merge proposals from Mira must come from a fresh review-check session (decision 2A). */

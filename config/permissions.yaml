@@ -13,6 +13,12 @@
 # One of: none, low, medium. Never high.
 discord_approval_max_risk: medium
 
+# Decision 89: maintainers in the TSC registry may approve or reject decisions on their
+# own area's repos from Discord, up to this risk: merges, closes, comments, docs PRs and
+# CI fixes, never their own PR. They get the cards as DMs. Everything else, and every
+# high-risk decision, stays with the owner. One of: none (off), low, medium. Never high.
+maintainer_approval_max_risk: medium
+
 # Where approval cards go. discord: cards you can approve in Discord go only to
 # Discord (Telegram keeps high-risk cards and paused tool calls). telegram: Telegram
 # only. both: every Discord-approvable card in both apps.

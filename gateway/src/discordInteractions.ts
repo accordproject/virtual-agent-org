@@ -16,7 +16,8 @@ import { agentFromText, assertAvailable, discordApprovable, failureText, message
 import { cap, type Ctx } from "./context";
 import { autoApproveCommand } from "./autoApprove";
 import { approve, askAda, markDone, pause, reject, stop } from "./controls";
-import { OVER_ALLOWANCE, memberPrefix, roleFor, startedByFor, withinMemberAllowance } from "./people";
+import { authorRefusal, maintainerCard, maintainerRefusal } from "./maintainerApprovals";
+import { OVER_ALLOWANCE, findPerson, memberPrefix, roleFor, startedByFor, withinMemberAllowance } from "./people";
 import { gatherStatus, queueMarkdown, refreshLive, statusCards } from "./status";
 
 const EPHEMERAL = 64;
@@ -68,7 +69,7 @@ export async function handleInteraction(ctx: Ctx, i: Interaction, later: Later):
   if (i.type === 3 && (i.data?.custom_id ?? "").startsWith("rp:")) return replyButton(ctx, i, userId);
   if (i.type === 3) return button(ctx, i, userId, owner, run);
   if (i.type === 5 && (i.data?.custom_id ?? "").startsWith("rpm:")) return replySubmit(ctx, i, userId, owner, run);
-  if (i.type === 5) return modalSubmit(ctx, i, owner, run);
+  if (i.type === 5) return modalSubmit(ctx, i, userId, owner, run);
   return reply("Unsupported interaction.");
 }
 
@@ -118,6 +119,15 @@ async function command(ctx: Ctx, i: Interaction, userId: string, owner: boolean,
         const elsewhere = open.length - here.length;
         footer = `-# ${here.length} card${here.length === 1 ? "" : "s"} sent to your DMs.${elsewhere ? ` ${elsewhere} need Telegram (high risk, or beyond the first 10).` : ""}`;
       }
+      const p = owner ? undefined : findPerson(ctx, "discord", userId);
+      const yours = p ? open.filter((d) => !maintainerRefusal(ctx, d, p)).slice(0, 10) : [];
+      if (p && yours.length) {
+        // Decision 89: a maintainer gets the cards they may decide, on their own repos.
+        run(async () => {
+          for (const d of yours) if (!(await authorRefusal(ctx, d, p))) await ctx.dc?.dm(userId, maintainerCard(d));
+        });
+        footer = `-# Cards you can decide as a maintainer are on their way to your DMs.`;
+      }
       return reply(queueMarkdown(open, footer));
     }
 
@@ -152,8 +162,8 @@ async function command(ctx: Ctx, i: Interaction, userId: string, owner: boolean,
 }
 
 async function button(ctx: Ctx, i: Interaction, userId: string, owner: boolean, run: (w: () => Promise<unknown>) => void) {
-  if (!owner) return reply("Only the owner can decide.");
   const [action, id] = (i.data?.custom_id ?? "").split(":");
+  if (!owner) return maintainerButton(ctx, userId, action, id, run);
   const d = id ? await ctx.db.getDecision(id) : null;
   if (!d) return reply("Decision not found.");
 
@@ -163,16 +173,7 @@ async function button(ctx: Ctx, i: Interaction, userId: string, owner: boolean, 
       run(() => approve(ctx, d.id)); // refreshes the cards in both apps
       return DEFER_UPDATE;
     case "r":
-      return {
-        type: 9, // modal: optional note for the agent
-        data: {
-          custom_id: `rn:${d.id}`,
-          title: `Reject ${d.id}`,
-          components: [
-            { type: 1, components: [{ type: 4, custom_id: "note", label: "Note for the agent (optional)", style: 2, required: false, max_length: 1000 }] },
-          ],
-        },
-      };
+      return rejectForm(d.id); // modal: optional note for the agent
     case "k":
       run(() => askAda(ctx, d.id, { discord: userId }));
       return reply(`Asked Ada about ${d.id}. Her answer will arrive here.`);
@@ -183,13 +184,49 @@ async function button(ctx: Ctx, i: Interaction, userId: string, owner: boolean, 
   return reply("Unknown button.");
 }
 
-async function modalSubmit(ctx: Ctx, i: Interaction, owner: boolean, run: (w: () => Promise<unknown>) => void) {
-  if (!owner) return reply("Only the owner can decide.");
+async function modalSubmit(ctx: Ctx, i: Interaction, userId: string, owner: boolean, run: (w: () => Promise<unknown>) => void) {
   const [kind, id] = (i.data?.custom_id ?? "").split(":");
   if (kind !== "rn" || !id) return reply("Unknown form.");
   const note = i.data?.components?.[0]?.components?.[0]?.value?.trim() || undefined;
+  if (!owner) {
+    // Decision 89: checked again on submit, since the card may have changed since the tap.
+    const d = await ctx.db.getDecision(id);
+    const p = findPerson(ctx, "discord", userId);
+    if (!d || !p) return reply("Only the owner can decide.");
+    if (d.status !== "open") return reply(`${d.id} is already ${d.status}.`);
+    const no = maintainerRefusal(ctx, d, p) ?? (await authorRefusal(ctx, d, p));
+    if (no) return reply(no);
+    run(() => reject(ctx, id, note, p.name));
+    return reply(`Rejected ${d.id}. Matt's card shows it was you.`);
+  }
   run(() => reject(ctx, id, note));
   return DEFER_UPDATE;
+}
+
+/** A maintainer's Approve or Reject on a decision on their own repo (decision 89). */
+async function maintainerButton(ctx: Ctx, userId: string, action: string, id: string | undefined, run: (w: () => Promise<unknown>) => void) {
+  if (action !== "a" && action !== "r") return reply("Only the owner can do that.");
+  const d = id ? await ctx.db.getDecision(id) : null;
+  const p = findPerson(ctx, "discord", userId);
+  if (!d || !p) return reply("Only the owner can decide.");
+  if (d.status !== "open") return reply(`${d.id} is already ${d.status}${d.note ? ` (${d.note})` : ""}.`);
+  const no = maintainerRefusal(ctx, d, p) ?? (await authorRefusal(ctx, d, p));
+  if (no) return reply(no);
+  if (action === "r") return rejectForm(d.id);
+  run(() => approve(ctx, d.id, p.name));
+  return reply(`Approved ${d.id}. The gateway runs it now, and Matt's card shows it was you.`);
+}
+
+/** The form for a rejection's optional note. */
+function rejectForm(id: string) {
+  return {
+    type: 9,
+    data: {
+      custom_id: `rn:${id}`,
+      title: `Reject ${id}`,
+      components: [{ type: 1, components: [{ type: 4, custom_id: "note", label: "Note for the agent (optional)", style: 2, required: false, max_length: 1000 }] }],
+    },
+  };
 }
 
 // ---- replies to agent messages ------------------------------------------------

@@ -49,6 +49,7 @@ export interface ModelsYaml {
 }
 export interface PermissionsYaml {
   discord_approval_max_risk?: "none" | "low" | "medium";
+  maintainer_approval_max_risk?: "none" | "low" | "medium";
   approvals_app?: "discord" | "telegram" | "both";
   review_check_required?: boolean;
   action_kinds: Record<string, { risk: "low" | "medium" | "high"; executor: "github" | "discord" | "discord_ops" | "discord_dm" | "vimeo" | "manual" | "task"; auto?: boolean }>;

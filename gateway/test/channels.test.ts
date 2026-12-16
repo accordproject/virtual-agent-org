@@ -864,3 +864,117 @@ describe("editing a long Telegram card", () => {
     expect(bodies[0].text).not.toContain("finding 0.");
   });
 });
+
+describe("maintainers decide on their own repos (decision 89)", () => {
+  const OWNER = "111111111111111111";
+  const JANE = "123456789012345678";
+  const ALI = "223456789012345678";
+  const PR = "accordproject/concerto#12";
+  const people = NETWORK.people!.map((p) => (p.github === "alikhan" ? { ...p, maintains: ["accordproject/concerto"], areas: ["concerto"] } : p));
+  const setup = (o: { author?: string; ceiling?: "none" | "low" | "medium"; failGithub?: boolean } = {}) =>
+    makeTestCtx({
+      network: { ...NETWORK, people, maintainer_approval_max_risk: o.ceiling ?? "medium" },
+      github: async () =>
+        ({
+          issueState: async () => {
+            if (o.failGithub) throw new Error("GitHub GET: 502");
+            return { state: "open", pr: true, author: o.author ?? "contrib" };
+          },
+        }) as any,
+    });
+  const run = async (ctx: any, i: any) => {
+    const pending: Promise<unknown>[] = [];
+    const { handleInteraction } = await import("../src/discordInteractions");
+    const res: any = await handleInteraction(ctx, { token: "tok", ...i }, (p) => pending.push(p));
+    await Promise.all(pending);
+    return res;
+  };
+  const click = (user: string, custom_id: string) => ({ type: 3, user: { id: user }, data: { custom_id } });
+  const submitReject = (user: string, id: string, note: string) => ({
+    type: 5,
+    user: { id: user },
+    data: { custom_id: `rn:${id}`, components: [{ components: [{ custom_id: "note", value: note }] }] },
+  });
+  const comment = (ctx: any, target = PR, risk = "low") =>
+    handleTool(ctx, "mira", "s", "request_action", { kind: "github.comment", target, summary: "Thank the author", rationale: "r", risk, payload: { text: "Thanks!" } });
+
+  it("sends the card to the repo's maintainers with Approve and Reject only, and the owner still gets it", async () => {
+    const { ctx, fakes } = setup();
+    await comment(ctx);
+    const toAli = fakes.dms.filter((m) => m.user === ALI);
+    expect(toAli).toHaveLength(1);
+    expect(toAli[0].content).toContain("You can decide this as a maintainer of accordproject/concerto (decision 89)");
+    expect(toAli[0].buttons!.map((b: any) => b.custom_id)).toEqual(["a:D-1", "r:D-1"]);
+    // Jane is in the registry's team list here, but people.yaml gives her no repos.
+    expect(fakes.dms.some((m) => m.user === JANE)).toBe(false);
+    expect(fakes.dms.some((m) => m.user === OWNER)).toBe(true);
+  });
+
+  it("a maintainer's approval runs the decision and is recorded as theirs", async () => {
+    const { ctx } = setup();
+    await comment(ctx);
+    const res = await run(ctx, click(ALI, "a:D-1"));
+    expect(res.data.content).toMatch(/^Approved D-1/);
+    const d = await ctx.db.getDecision("D-1");
+    expect(d).toMatchObject({ status: "executed", note: "Approved by Ali Khan, maintainer" });
+    const audit = (await (ctx.db as any).db.prepare("SELECT detail FROM audit WHERE event_type = 'maintainer.approved'").all()).results;
+    expect(audit.map((r: any) => JSON.parse(r.detail))).toEqual([{ id: "D-1", by: "Ali Khan" }]);
+    // A second tap, or the owner's, finds it decided.
+    expect((await run(ctx, click(ALI, "a:D-1"))).data.content).toMatch(/already executed/);
+  });
+
+  it("a maintainer can reject with a note", async () => {
+    const { ctx } = setup();
+    await comment(ctx);
+    const form = await run(ctx, click(ALI, "r:D-1"));
+    expect(form).toMatchObject({ type: 9, data: { custom_id: "rn:D-1" } });
+    const res = await run(ctx, submitReject(ALI, "D-1", "Too early"));
+    expect(res.data.content).toMatch(/^Rejected D-1/);
+    expect(await ctx.db.getDecision("D-1")).toMatchObject({ status: "rejected", note: "Rejected by Ali Khan, maintainer: Too early" });
+  });
+
+  it("refuses their own PR, another area's repo, high risk, other kinds and a failed check", async () => {
+    const own = setup({ author: "AliKhan" });
+    await comment(own.ctx);
+    expect(own.fakes.dms.some((m) => m.user === ALI)).toBe(false);
+    expect((await run(own.ctx, click(ALI, "a:D-1"))).data.content).toBe("accordproject/concerto#12 is yours, so someone else decides D-1.");
+
+    const { ctx } = setup();
+    const announce = await ctx.db.createDecision({ agent: "otto", kind: "discord.announce", target: "announcements", summary: "s", rationale: "r", risk: "medium", payload: { text: "hi" } });
+    expect((await run(ctx, click(ALI, `a:${announce.id}`))).data.content).toMatch(/Only the owner, or a maintainer of its repo, can decide/);
+    const apap = await ctx.db.createDecision({ agent: "mira", kind: "github.comment", target: "accordproject/apap#3", summary: "s", rationale: "r", risk: "low", payload: { text: "hi" } });
+    expect((await run(ctx, click(ALI, `a:${apap.id}`))).data.content).toBe(`Only the owner, or a maintainer of accordproject/apap, can decide ${apap.id}.`);
+    const high = await ctx.db.createDecision({ agent: "mira", kind: "github.merge", target: PR, summary: "s", rationale: "r", risk: "high", payload: { sha: "abcdef1", merge_method: "squash" } });
+    expect((await run(ctx, click(ALI, `a:${high.id}`))).data.content).toBe(`${high.id} is high risk: only the owner can decide it.`);
+    const confirm = await ctx.db.createDecision({ agent: "mira", kind: "tool.confirm", target: PR, summary: "s", rationale: "r", risk: "low", payload: {} });
+    expect((await run(ctx, click(ALI, `a:${confirm.id}`))).data.content).toBe(`${confirm.id} is a tool.confirm: only the owner can decide it.`);
+    const asked = await ctx.db.createDecision({ agent: "mira", kind: "github.comment", target: PR, summary: "s", rationale: "⚠ Prompted by Ali Khan (member) via discord.\n\nr", risk: "low", payload: { text: "hi" } });
+    expect((await run(ctx, click(ALI, `a:${asked.id}`))).data.content).toBe(`You asked for ${asked.id}, so someone else decides it.`);
+    for (const d of [announce, apap, high, confirm, asked]) expect((await ctx.db.getDecision(d.id))?.status).toBe("open");
+
+    const down = setup({ failGithub: true });
+    await comment(down.ctx);
+    expect((await run(down.ctx, click(ALI, "a:D-1"))).data.content).toMatch(/Couldn't check who opened accordproject\/concerto#12/);
+    expect((await down.ctx.db.getDecision("D-1"))?.status).toBe("open");
+  });
+
+  it("is off when the ceiling is none, and members who maintain nothing can't decide", async () => {
+    const off = setup({ ceiling: "none" });
+    await comment(off.ctx);
+    expect(off.fakes.dms.some((m) => m.user === ALI)).toBe(false);
+    expect((await run(off.ctx, click(ALI, "a:D-1"))).data.content).toBe("Only the owner can decide.");
+    const { ctx } = setup();
+    await comment(ctx);
+    expect((await run(ctx, click(JANE, "a:D-1"))).data.content).toMatch(/Only the owner, or a maintainer of accordproject\/concerto, can decide D-1/);
+    expect((await run(ctx, click(ALI, "k:D-1"))).data.content).toBe("Only the owner can do that.");
+  });
+
+  it("/queue sends a maintainer the cards they can decide", async () => {
+    const { ctx, fakes } = setup();
+    await comment(ctx);
+    fakes.dms.length = 0;
+    const res = await run(ctx, { type: 2, member: { user: { id: ALI } }, data: { name: "queue" } });
+    expect(res.data.content).toContain("Cards you can decide as a maintainer");
+    expect(fakes.dms.map((m) => m.user)).toEqual([ALI]);
+  });
+});

@@ -310,3 +310,10 @@ test("schedules with a task go to the gateway, with a cron it can read (decision
   const schedules = { schedules: cfg.schedules.schedules.map((s) => (s.name === "mira-review" ? { ...s, cron: "0 10 * * MON-FRI" } : s)) };
   assert.ok(validate({ ...cfg, schedules }).includes('schedule mira-review: cron field "MON-FRI" is not supported'));
 });
+
+test("validate keeps maintainers' approvals at medium risk or below (decision 89)", () => {
+  const cfg = loadAll();
+  const permissions = { ...cfg.permissions, maintainer_approval_max_risk: "high" as "medium" };
+  assert.ok(validate({ ...cfg, permissions }).includes('maintainer_approval_max_risk must be none, low or medium, not "high"'));
+  assert.equal(compile(cfg).maintainer_approval_max_risk, "medium");
+});
