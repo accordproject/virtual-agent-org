@@ -142,4 +142,39 @@ describe("vimeo (decision 18A)", () => {
     expect(await v.transcript("42")).toContain("[01:05] First");
     await expect(v.ownVideo("../me")).rejects.toThrow(/not a Vimeo video id/);
   });
+
+  it("strips WebVTT, nested, and malformed tags without leaving angle brackets or HTML entities", async () => {
+    const { vttToLines } = await import("../src/vimeo");
+    const vtt = [
+      "WEBVTT",
+      "",
+      "00:00:01.000 --> 00:00:03.000",
+      "<v Speaker 0><b><i>Hello</i></b><00:00:02.000> world.</v>",
+      "",
+      "00:00:04.000 --> 00:00:06.000",
+      "<v Speaker 1></v>",
+      "",
+      "00:00:07.000 --> 00:00:09.000",
+      "<>Empty <<v>script>alert(1)</script> and <scr<script>ipt>tags",
+      "",
+      "00:00:10.000 --> 00:00:12.000",
+      "Dangling > bracket",
+      "",
+      "00:00:13.000 --> 00:00:15.000",
+      "Unclosed <tag",
+    ].join("\n");
+
+    const lines = vttToLines(vtt);
+    expect(lines).toBe(
+      [
+        "[00:01] Hello world.",
+        "[00:07] Empty scriptalert(1) and ipttags",
+        "[00:10] Dangling bracket",
+        "[00:13] Unclosed tag",
+      ].join("\n"),
+    );
+    expect(lines).not.toMatch(/[<>]/);
+    expect(lines).not.toContain("&lt;");
+    expect(lines).not.toContain("&gt;");
+  });
 });
