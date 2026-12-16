@@ -109,6 +109,10 @@
     "sage-weekly-brief": {
       "id": "depl_01TouPLP1uyuwQxg8wzDngqs",
       "agent": "sage"
+    },
+    "felix-releases": {
+      "id": "depl_01ST84XhX7SCUdbsFiC5xCnC",
+      "agent": "felix"
     }
   },
   "environment_id": "env_0175m2oaFEjxvSHMavExf8LM",
