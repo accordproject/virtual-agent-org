@@ -11,6 +11,9 @@
 // rates PRs by, so the two can't drift. A repo without a CODEOWNERS file needs nothing:
 // code-owner review can't apply there. A repo whose CODEOWNERS has rules other than one
 // default `*` rule is reported for a hand edit, since the block would override them.
+// The owners are the GitHub teams of the repo's areas in the TSC's maintainer registry
+// (config/maintainers.yaml): the `*` rule is set to them too, so reviews go to the area's
+// maintainers. A repo in no area keeps the owners its `*` rule names.
 // Running it again replaces the block between its markers, so it is safe to repeat.
 // Credentials: GITHUB_TOKEN, or a signed-in `gh`. --open needs an account that can fork.
 
@@ -90,11 +93,20 @@ export function block(lowPaths: string[], owners: string): string {
   ].join("\n");
 }
 
+/** The registry teams whose areas list `repo`, as CODEOWNERS owners: "@accordproject/maintainers-concerto". */
+export function registryOwners(cfg: { maintainers?: { areas?: Record<string, { team?: unknown; repos?: unknown[] }> } }, repo: string): string[] {
+  const [org, name] = repo.split("/");
+  return Object.values(cfg.maintainers?.areas ?? {})
+    .filter((a) => (a.repos ?? []).some((r) => String(r).toLowerCase() === name.toLowerCase()))
+    .map((a) => `@${org}/${String(a.team)}`);
+}
+
 /**
  * What to do with a repo's CODEOWNERS text (null: there is none). Only a file whose one
  * rule is `*` is changed; the block goes last, because the last matching rule wins.
+ * `teams`, when given, replace the `*` rule's owners (the repo's registry teams).
  */
-export function plan(path: string | null, text: string | null, lowPaths: string[]): Plan {
+export function plan(path: string | null, text: string | null, lowPaths: string[], teams: string[] = []): Plan {
   if (path === null || text === null) return { status: "none", why: "no CODEOWNERS, so code-owner review can't apply" };
   const start = text.indexOf(BEGIN);
   const end = text.indexOf(END);
@@ -105,9 +117,12 @@ export function plan(path: string | null, text: string | null, lowPaths: string[
   if (rules.length !== 1 || defaults.length !== 1) {
     return { status: "manual", path, why: `has ${rules.length} rules; the block needs exactly one, the default \`*\` rule, or it would override the others` };
   }
-  const owners = defaults[0].split(/\s+/).slice(1).join(" ");
+  const current = defaults[0].split(/\s+/).slice(1).join(" ");
+  const owners = teams.length ? teams.join(" ") : current;
   if (!owners) return { status: "manual", path, why: "the `*` rule names no owners" };
-  const after = `${own.replace(/\s+$/, "")}\n\n${block(lowPaths, owners)}\n`;
+  // Swap the `*` rule's owners for the registry's teams, keeping the rest of the file.
+  const kept = teams.length ? own.replace(/^([ \t]*\*)[ \t].*$/m, `$1 ${owners}`) : own;
+  const after = `${kept.replace(/\s+$/, "")}\n\n${block(lowPaths, owners)}\n`;
   return after === text ? { status: "current", path } : { status: "change", path, before: text, after };
 }
 
@@ -173,7 +188,8 @@ async function openPr(gh: GitHub, repo: string, p: Extract<Plan, { status: "chan
       "- Docs and tests have no code owner, so a PR that only changes them needs one approving review from anyone with",
       "  write access, instead of a code owner's.",
       "- Guidance, CI, dependency, build and release files keep the default owners, even inside docs or test folders.",
-      "- Everything else is unchanged: code still needs a code owner's review.",
+      "- Everything else still needs a code owner's review. The code owners are the GitHub teams of this repo's",
+      "  areas in the TSC's maintainer registry (accordproject/technical-steering-committee, maintainers.yaml).",
       "",
       "The block is written by `scripts/codeowners.ts` in accordproject/virtual-agent-org, from the same list of",
       "low-risk paths the project's review automation uses. Please don't edit it by hand; change that list instead.",
@@ -204,7 +220,7 @@ async function main() {
   let changes = 0;
   for (const repo of repos) {
     const c = await codeowners(gh, repo);
-    const p = plan(c?.path ?? null, c?.content ?? null, lowPaths);
+    const p = plan(c?.path ?? null, c?.content ?? null, lowPaths, registryOwners(cfg, repo));
     if (p.status === "none") console.log(`- ${repo}: nothing to do (${p.why})`);
     else if (p.status === "manual") console.log(`- ${repo}: edit ${p.path} by hand: it ${p.why}`);
     else if (p.status === "current") console.log(`- ${repo}: ${p.path} is up to date`);
