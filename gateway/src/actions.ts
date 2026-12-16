@@ -7,6 +7,7 @@ import { CHANGE_TYPES, EVIDENCE_ID, MEASURES, OWNER_TYPES, changeRisk, startChan
 import type { ActionKind, MaintainerGroup, Person } from "./config";
 import type { Ctx } from "./context";
 import type { Decision } from "./db";
+import { bareRefs, linkGitHubRefs } from "./discord";
 import { parseTarget, type RepoRef } from "./github";
 import { resolveMentions } from "./people";
 import { GATEWAY_LABEL, checklist, failed, mergeChecks, prFacts } from "./review";
@@ -923,6 +924,9 @@ const discordOps: ActionSpec = {
   validate(ctx, _target, payload) {
     const f = new Fields(payload);
     const text = f.text("text", { required: true, aliases: POST_ALIASES.slice(1), max: 20_000 });
+    // Each PR must name its repo, so the post can link it.
+    const bare = text ? bareRefs(text) : [];
+    if (bare.length) f.problems.push(`Name the repo for ${bare.join(", ")}: write each as owner/repo#N, so it becomes a link on Discord`);
     // Who to ping (decision 92): people by GitHub login or name, and maintainer groups (a
     // team in the TSC registry), which ping each of their maintainers who has a Discord id.
     // Anyone who can't be pinged is listed on the card instead, so a nudge still goes out.
@@ -1000,7 +1004,7 @@ const discordOps: ActionSpec = {
     }
     const who = m.names.length ? ` pinging ${m.names.join(", ")}` : "";
     if (ctx.dryRun) return { ok: true, result: `DRY RUN: would post to #agent-ops${who}` };
-    await ctx.discordOps.post(payload.text as string, m.ids);
+    await ctx.discordOps.post(linkGitHubRefs(payload.text as string), m.ids);
     return { ok: true, result: `Posted to #agent-ops${who}` };
   },
 };

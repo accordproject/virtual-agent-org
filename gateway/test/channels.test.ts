@@ -336,7 +336,7 @@ describe("discord bot (decision 15B)", () => {
 });
 
 describe("#agent-ops pings", () => {
-  const ping = (ctx: any, mention: unknown, text = "PR #3 has waited 4 days for review") =>
+  const ping = (ctx: any, mention: unknown, text = "accordproject/concerto#3 has waited 4 days for review") =>
     handleTool(ctx, "mira", "s", "request_action", {
       kind: "discord.ops", target: "discord:#agent-ops", summary: "Nudge reviewers", rationale: "r", risk: "low",
       payload: { text, mention },
@@ -348,7 +348,17 @@ describe("#agent-ops pings", () => {
     expect(fakes.sent[0].text).toContain("Posts to: #agent-ops");
     expect(fakes.sent[0].text).toContain("Pings: Ali Khan, Jane Doe");
     expect(await approve(ctx, "D-1")).toBe("D-1: Posted to #agent-ops pinging Ali Khan, Jane Doe");
-    expect(fakes.ops).toEqual([{ text: "PR #3 has waited 4 days for review", ids: ["223456789012345678", "123456789012345678"] }]);
+    expect(fakes.ops).toEqual([{ text: "[concerto#3](<https://github.com/accordproject/concerto/pull/3>) has waited 4 days for review", ids: ["223456789012345678", "123456789012345678"] }]);
+  });
+
+  it("links each PR the nudge names, without link previews", async () => {
+    const { ctx, fakes } = makeTestCtx({ dryRun: false });
+    await ping(ctx, ["alikhan"], "Waiting: accordproject/apap#304, see github.com/accordproject/apap/pull/325 and https://github.com/accordproject/apap/pulls");
+    expect(fakes.sent[0].text).toContain("Waiting: accordproject/apap#304");
+    await approve(ctx, "D-1");
+    expect(fakes.ops[0].text).toBe(
+      "Waiting: [apap#304](<https://github.com/accordproject/apap/pull/304>), see [apap#325](<https://github.com/accordproject/apap/pull/325>) and https://github.com/accordproject/apap/pulls",
+    );
   });
 
   it("pings a maintainer group's members who have a Discord id, and lists the rest on the card", async () => {
@@ -358,7 +368,7 @@ describe("#agent-ops pings", () => {
     expect(fakes.sent[0].text).toContain("For: accordproject/maintainers-concerto");
     expect(fakes.sent[0].text).toContain("Not pinged (no Discord id): Sam Lee, gone-login");
     expect(await approve(ctx, "D-1")).toBe("D-1: Posted to #agent-ops pinging Ali Khan, Jane Doe");
-    expect(fakes.ops).toEqual([{ text: "PR #3 has waited 4 days for review", ids: ["223456789012345678", "123456789012345678"] }]);
+    expect(fakes.ops).toEqual([{ text: "[concerto#3](<https://github.com/accordproject/concerto/pull/3>) has waited 4 days for review", ids: ["223456789012345678", "123456789012345678"] }]);
   });
 
   it("lists anyone without a Discord id as not pinged, and refuses when no one can be pinged", async () => {
@@ -374,7 +384,7 @@ describe("#agent-ops pings", () => {
     const { ctx, fakes } = makeTestCtx({ dryRun: false });
     await handleTool(ctx, "mira", "s", "request_action", {
       kind: "discord.ops", target: "discord:#agent-ops", summary: "Nudge reviewers", rationale: "r", risk: "low",
-      payload: { text: "PR #3 has waited 4 days for review", mention: ["maintainers-concerto"], exclude: ["janedoe"] },
+      payload: { text: "accordproject/concerto#3 has waited 4 days for review", mention: ["maintainers-concerto"], exclude: ["janedoe"] },
     });
     expect(fakes.sent[0].text).toContain("Pings: Ali Khan");
     expect(fakes.sent[0].text).toContain("Left out (author or owner): Jane Doe");

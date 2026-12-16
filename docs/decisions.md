@@ -1251,3 +1251,16 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
   `maintainers-frontend`.
 - Not chosen: refusing a nudge that names someone who can't be pinged; leaving review
   requests as they are.
+
+**93. Nudges link the PRs they name** · RESOLVED (amends 92)
+
+- Nudges in #agent-ops listed PRs as `#1603`, or as `github.com/…/pull/304, /325`.
+  Discord links neither, so a maintainer had to find each PR before acting on it.
+- When a `discord.ops` post goes out, the gateway turns every `owner/repo#N`, and any
+  PR address written without `https://`, into a link labelled `repo#N`, without a
+  preview. The approval card keeps the plain text.
+- The gateway refuses a `discord.ops` request with a bare `#N`, since it can't tell the
+  repo, and tells the agent to write `owner/repo#N`. Mira's nudges give one PR per line
+  with what's blocking it.
+- Not chosen: guessing the repo for a bare `#N`; asking agents to write full URLs, which
+  Discord would preview, one card per PR.

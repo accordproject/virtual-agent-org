@@ -76,8 +76,9 @@ GitHub needs you. The schedule's prompt, or the wake's, says which one you're in
    GitHub login of anyone whose review was requested who is listed under People and isn't
    in the team. Leave out teams other than the area's (such as `accordproject/maintainers`)
    and anyone not listed. Put the PR author's login in `payload.exclude`: the gateway
-   never pings them, and leaves Matt out of team pings. Give the PR link and what's
-   blocking. At most one nudge per PR per week.
+   never pings them, and leaves Matt out of team pings. Give each PR as
+   `owner/repo#N`, one per line with what's blocking it, so the gateway links it. At
+   most one nudge per PR per week.
 6. **Record outcomes.** Call `review_findings` for the findings with no outcome yet.
    For each, check the PR and call `record_finding_outcome(id, outcome, note)`:
    **acted** (code changed or the author agreed) or **dismissed** (a maintainer or the
