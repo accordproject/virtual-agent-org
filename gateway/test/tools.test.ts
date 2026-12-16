@@ -45,6 +45,16 @@ describe("tool schemas", () => {
     expect(schemaProblems(TOOLS.report_status.input_schema, "done")).toEqual(["input must be an object, not string"]);
   });
 
+  it("accepts report_status notes as a string or an array of strings, and nothing else (C-16)", () => {
+    const schema = TOOLS.report_status.input_schema;
+    const base = { done: [], doing: [], blocked: [] };
+    expect(schemaProblems(schema, { ...base, notes: "one" })).toEqual([]);
+    expect(schemaProblems(schema, { ...base, notes: ["one", "two"] })).toEqual([]);
+    expect(schemaProblems(schema, { ...base, notes: 3 })).toEqual(["notes must be a string or an array of strings"]);
+    expect(schemaProblems(schema, { ...base, notes: ["one", 2] })).toEqual(["notes must be a string or an array of strings"]);
+    expect(TOOLS.report_status.description).toContain("notes: one string; separate several notes with new lines.");
+  });
+
   it("treats null as not given for optional fields, and allows extra fields", () => {
     expect(schemaProblems(TOOLS.submit_review.input_schema, { target: T, summary: "s", findings: [{ severity: "nit", area: "docs", summary: "x", line: null, path: null }], extra: 1 })).toEqual([]);
   });
@@ -65,6 +75,17 @@ describe("tool schemas", () => {
     expect(names("mira")).toContain("submit_review");
     expect(names("rosa")).toEqual(["request_action", "report_status", "get_decisions"]);
     expect(toolsForAgent("otto").every((t) => t.type === "custom" && t.input_schema.type === "object")).toBe(true);
+  });
+
+  it("stores report_status notes sent as an array as one string, one note per line (C-16)", async () => {
+    const { ctx } = makeTestCtx();
+    await handleTool(ctx, "mira", "s1", "report_status", { done: [], doing: [], blocked: [], notes: ["CI was flaky", "Site unreachable"] });
+    expect((await ctx.db.latestStatuses("mira"))[0].notes).toBe("CI was flaky\nSite unreachable");
+    await handleTool(ctx, "vera", "s2", "report_status", { done: [], doing: [], blocked: [], notes: "One note" });
+    expect((await ctx.db.latestStatuses("vera"))[0].notes).toBe("One note");
+    await expect(handleTool(ctx, "mira", "s3", "report_status", { done: [], doing: [], blocked: [], notes: { a: 1 } })).rejects.toThrow(
+      /notes must be a string or an array of strings/,
+    );
   });
 
   it("still refuses another agent's tools", async () => {

@@ -156,7 +156,7 @@ const HANDLERS: Record<ToolName, Handler> = {
       done: list(input.done),
       doing: list(input.doing),
       blocked: list(input.blocked),
-      notes: typeof input.notes === "string" ? input.notes : undefined,
+      notes: typeof input.notes === "string" ? input.notes : Array.isArray(input.notes) && input.notes.length ? input.notes.join("\n") : undefined,
     });
     return "Status recorded.";
   },

@@ -11,6 +11,8 @@ export interface Schema {
   enum?: unknown[];
   minimum?: number;
   maximum?: number;
+  /** The value must fit at least one of these (C-16: report_status notes, a string or a list of strings). */
+  anyOf?: Schema[];
 }
 
 const typeOf = (v: unknown) => (v === null ? "null" : Array.isArray(v) ? "array" : typeof v);
@@ -21,12 +23,22 @@ function fits(type: NonNullable<Schema["type"]>, v: unknown): boolean {
   return typeOf(v) === type;
 }
 
+const kindOf = (s: Schema): string => {
+  if (s.type === "array" && s.items?.type) return `an array of ${s.items.type}s`;
+  if (s.type === "integer") return "a whole number";
+  return s.type ? `a${s.type === "object" || s.type === "array" ? "n" : ""} ${s.type}` : "any value";
+};
+
 /**
  * Problems with `value` against `schema`, one line each, e.g. "risk must be one of
  * low, medium, high". Optional fields may be missing or null: models send null for
  * "not given". Extra fields are allowed.
  */
 export function schemaProblems(schema: Schema, value: unknown, at = "input"): string[] {
+  if (schema.anyOf) {
+    if (schema.anyOf.some((s) => !schemaProblems(s, value, at).length)) return [];
+    return [`${at} must be ${schema.anyOf.map(kindOf).join(" or ")}`];
+  }
   if (schema.type && !fits(schema.type, value)) return [`${at} must be ${schema.type === "integer" ? "a whole number" : `a${schema.type === "object" || schema.type === "array" ? "n" : ""} ${schema.type}`}, not ${typeOf(value)}`];
   const problems: string[] = [];
   if (schema.enum && !schema.enum.includes(value)) problems.push(`${at} must be one of ${schema.enum.join(", ")}`);
