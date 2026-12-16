@@ -1209,3 +1209,13 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
   maintainers' approvals off.
 - Not chosen: maintainers approving high risk, which keeps releases, permissions and
   spending with the owner; approvals for every TSC member, who don't maintain the repos.
+
+**90. The deploy workflow no longer loads people's ids** · RESOLVED (amends 49)
+
+- The workflow loaded people's ids from a second copy of `people.ids.yaml` kept as a
+  GitHub secret. The copies drifted, and the step failed every deploy that changed
+  `people.yaml` or the maintainer registry, so nothing after it deployed.
+- The gateway matches ids to people by name as it runs, so a change to people alone
+  needs no reload. Ids now have one home: the owner's `people.ids.yaml`, loaded with
+  `npm run people:ids`. The workflow only reminds the owner when people change.
+- The `PEOPLE_IDS_YAML` secret is no longer used and can be deleted.
