@@ -159,7 +159,7 @@ export interface GitHubEvent {
 /** The note on a ci_failed wake queued again because a re-run at that head failed too. */
 export const AFTER_RERUN = "after re-run";
 
-export type WakeTrigger = "review" | "merge" | "first_response" | "ci_failed" | "ci_fix";
+export type WakeTrigger = "review" | "merge" | "first_response" | "ci_failed" | "ci_fix" | "release_announce";
 
 /** Work the gateway will start for an agent when an event calls for it (decision 62). */
 export interface Wake {

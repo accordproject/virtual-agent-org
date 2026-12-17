@@ -107,7 +107,7 @@ Then point each service at the gateway:
 - **GitHub (optional, decision 62):** in the gateway app's settings, turn on the
   webhook with URL `https://<worker>/github` and secret `GITHUB_WEBHOOK_SECRET`, and
   subscribe to Pull request, Pull request review, Pull request review thread,
-  Workflow run, Issues and Issue comment. The app sends events for the repos it is
+  Workflow run, Issues, Issue comment and Release. The app sends events for the repos it is
   installed on; the gateway ignores any not in `github.repos`. Check the app's
   Advanced tab shows the ping answered `pong`.
 - **Discord (optional):** in the Developer Portal set the Interactions Endpoint URL to

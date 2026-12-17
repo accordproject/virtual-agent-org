@@ -408,6 +408,17 @@ export class GitHub {
     return all.filter((x) => x.draft).map(({ tag_name, html_url }) => ({ tag_name, html_url }));
   }
 
+  /** A release by its tag, or null if there is none. GitHub answers 404 for a draft or a missing tag. */
+  async releaseByTag(r: RepoRef, tag: string): Promise<{ html_url: string; draft: boolean; prerelease: boolean } | null> {
+    try {
+      const x = await this.call<{ html_url: string; draft: boolean; prerelease: boolean }>("GET", `/repos/${r.owner}/${r.repo}/releases/tags/${encodePath(tag)}`);
+      return { html_url: x.html_url, draft: !!x.draft, prerelease: !!x.prerelease };
+    } catch (e) {
+      if (e instanceof Error && / 404 /.test(e.message)) return null;
+      throw e;
+    }
+  }
+
   release(r: RepoRef, p: { tag: string; name?: string; body?: string; target?: string; draft?: boolean }) {
     return this.call<{ html_url: string }>("POST", `/repos/${r.owner}/${r.repo}/releases`, {
       tag_name: p.tag,

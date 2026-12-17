@@ -122,7 +122,7 @@ export function validateMaintainers(cfg: Cfg): string[] {
 /** Kinds the gateway runs without the owner, after its own checks (decisions 20, 36, 63, 78, 87 and 88). */
 export const AUTO_KINDS = ["github.approve_ci", "github.review", "github.rerun_ci", "github.first_response", "github.approve_pr", "github.release_draft"];
 /** What GitHub events may wake Mira for (decision 62). */
-export const GITHUB_WAKES = ["review", "merge", "first_response", "ci_failed", "ci_fix"] as const;
+export const GITHUB_WAKES = ["review", "merge", "first_response", "ci_failed", "ci_fix", "release_announce"] as const;
 const TONES = ["welcoming", "neutral", "terse"];
 
 export function validateReview(r: ReviewYaml | undefined): string[] {
