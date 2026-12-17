@@ -10,7 +10,7 @@ tiers:
 # effort is how hard the model thinks: low | medium | high | xhigh | max. Left out, a
 # session runs at its model's own default (Opus 5.5 and Haiku 5.5: medium; Sonnet 5.5: high).
 # A task is used by naming it: `task:` on a schedule in schedules.yaml, or by the gateway
-# for its own sessions (Mira's review, check and triage; Mandla's large_change).
+# for its own sessions (Mira's review, check and triage; Mandla's large_change; Felix's announce).
 # Ada's weekly evaluation proposes changes here as PRs (one per agent per week, max).
 agents:
   ada:
@@ -60,6 +60,8 @@ agents:
   felix:
     default: standard
     effort: high                               # builds and tests fixes, like Mandla
+    tasks:
+      announce: { tier: standard, effort: low }  # a release's Discord announcement, from its notes (decision 97)
   nell:
     default: standard
     effort: medium

@@ -1313,3 +1313,25 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
   maintainers decide what a breaking change to a website is; a year, month and counter
   (`v2026.12.0`), which is valid semver but doesn't show the day; the date a maintainer
   publishes, which Felix can't know and would mean renaming the tag by hand.
+
+**97. Felix announces published releases in Discord** · RESOLVED (amends 88)
+
+- A release is only real once a maintainer publishes Felix's draft on GitHub, or
+  deletes it. Announcing at draft time could announce a release that never ships, so
+  the trigger is the publish.
+- The gateway hears the `release` event from its GitHub App. For a published, stable
+  release in a repo in scope, it queues a wake for Felix ten minutes later, once per
+  tag. Before starting him it checks the release is still published and not a
+  pre-release. The wake names only the repo and tag; Felix reads the notes himself.
+- Felix writes a short post from the release's summary and highlights, with its link,
+  and requests `discord.announce`. It stays medium risk: the owner approves every post
+  before the bot sends it to the announcements channel.
+- Releases a maintainer makes without Felix's draft are announced the same way.
+  Pre-releases aren't announced.
+- The wake runs as Felix's `announce` task (standard tier, low effort), capped at six a
+  day with a 0.50 USD budget each.
+- Not chosen: Otto, who can already announce but whose role is meetings; the gateway
+  posting the release's summary itself, which would be a new `auto` kind posting in
+  public with no approval; Juno, the long-term home for outward posts, who isn't active
+  in phase 1; letting the repo's maintainers approve announcements, since the channel
+  is public and releases are few.

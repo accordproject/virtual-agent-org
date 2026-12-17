@@ -40,7 +40,7 @@ Design principles:
 | **Juno** | Marketing & Docs | Accord's work is visible and its docs current | Drafts only. Any publish: queued. | 2 |
 | **Sage** | Research | The Tech WG chair has a few well-sourced outside items worth discussing (wider brief from Phase 2) | Web search; writes briefs to its own store, which Otto reads | 1 |
 | **Kit** | Training & Security | Quality and security posture improve | Security issues and draft PRs. Advisories: queued. | 3 |
-| **Felix** | Releases & CI Fixes | Releasable changes reach a draft release each week, for the repo's maintainers to publish; a tracked PR whose CI fails and whose author can't fix it gets a small, tested fix | Its sandbox and a read-only token. Each fix: queued, and only when the gateway starts it from Mira's request (decision 63). Each release: a draft the gateway makes without a card; a maintainer publishes it on GitHub (decision 88). | 1 |
+| **Felix** | Releases & CI Fixes | Releasable changes reach a draft release each week, for the repo's maintainers to publish; a tracked PR whose CI fails and whose author can't fix it gets a small, tested fix | Its sandbox and a read-only token. Each fix: queued, and only when the gateway starts it from Mira's request (decision 63). Each release: a draft the gateway makes without a card; a maintainer publishes it on GitHub (decision 88). Each published release's announcement: queued (decision 97). | 1 |
 | **Nell** | Ecosystem & Funding | More adopters, mentors and funding | Drafts only. Every external email: queued. | 3 |
 
 Each agent's job is in `agents/<name>.md`; `agents/_protocol.md` is added to every
@@ -72,7 +72,7 @@ agent's instructions. An agent is deployed only when its phase (in
 | --- | --- | --- |
 | Agent runtime | One Claude Managed Agent per role, each with its own environment, tools, credential vault and memory store. Recurring work runs as scheduled deployments with a per-run budget. | `scripts/deploy.ts`, `config/schedules.yaml` |
 | Gateway | A Cloudflare Worker with a D1 database. Receives Telegram, Discord, Managed Agents and GitHub webhooks, runs the agents' custom tools, holds the decision queue, executes approved actions and keeps an append-only audit log. | `gateway/src/` |
-| GitHub events | The gateway's App sends PR, review, CI and issue events. The gateway lapses decisions GitHub has moved past, refreshes merge cards, records review outcomes and queues Mira's wakes (decision 62). | `gateway/src/githubEvents.ts` |
+| GitHub events | The gateway's App sends PR, review, CI and issue events. The gateway lapses decisions GitHub has moved past, refreshes merge cards, records review outcomes and queues Mira's wakes (decision 62), and Felix's release announcements (decision 97). | `gateway/src/githubEvents.ts` |
 | Decision queue | A table in the gateway: id, agent, action kind, target, payload, risk, status. Cleared from approval cards in Telegram or Discord. | `gateway/src/agents.ts`, `controls.ts` |
 | Configuration | Phase, repos in scope, budgets, permissions, schedules, model tiers and people, compiled into `gateway/src/generated/network.json`. | `config/`, `scripts/compile.ts` |
 | Shared context | One read-only memory store with Accord context (`context/accord.md`), the evaluation rubric and Mira's review method (`skills/pr-review/SKILL.md`, decision 69), plus a read-write store per agent for its own notes. | `scripts/deploy.ts` |
@@ -189,7 +189,7 @@ Those tokens list only the repos in scope (decision 23).
 | Vera, Otto | Fine-grained read-only token, all Accord repos | Read |
 | Ada | Nothing | Assign tasks, message the owner, queue decisions |
 | Mandla | Nothing | Clone this public repo, build and test in its sandbox, submit a change once |
-| Felix | Fine-grained read-only token (including Actions, for job logs), repos in scope only | Read; clone, build and test in its sandbox; request a fix; propose a draft release |
+| Felix | Fine-grained read-only token (including Actions, for job logs), repos in scope only | Read; clone, build and test in its sandbox; request a fix; propose a draft release; request a release's announcement |
 
 Agent tokens live in each agent's Managed Agents vault, never in the repo. People's
 Discord and Telegram ids live in the git-ignored `config/people.ids.yaml` and reach the
@@ -263,6 +263,11 @@ public action without a decision id.
   and fixes it in his sandbox and requests `github.fix_pr`. After the owner approves,
   the gateway opens a PR into the PR's branch, or for a fork posts the files as a
   comment for the author to apply.
+- **Release announcements** (decision 97): when a maintainer publishes a stable
+  release in a repo in scope, the gateway wakes Felix ten minutes later, if the release
+  is still published. He writes a short post from its notes and requests
+  `discord.announce`; the owner approves it before the bot posts it to the
+  announcements channel. The wake names only the repo and tag.
 - **Stranded tool calls** (decision 84): one pass over a session handles its events
   for at most 20 seconds and leaves the rest to the next, since a webhook's work is cut
   off at 30. A custom tool call a cut-off pass claimed but never answered is answered

@@ -134,11 +134,12 @@ agents:
     # Phase 1 for CI fixes (decision 63) and release proposals (decision 88): a read-only
     # token (with Actions read, for job logs) and a shell to reproduce and test fixes. No
     # write credentials; a fix reaches GitHub only as github.fix_pr, after Matt approves,
-    # and a release only as a draft that a maintainer publishes.
+    # and a release only as a draft that a maintainer publishes. Once a maintainer
+    # publishes a release, Felix may propose its announcement (decision 97).
     mcp_servers:
       github: { mode: read }
     builtin_tools: [read, write, edit, glob, bash, web_fetch]
-    requestable: [github.fix_pr, github.release_draft]
+    requestable: [github.fix_pr, github.release_draft, discord.announce]
   nell:
     mcp_servers: {}
     builtin_tools: [read, write, edit, glob, web_search, web_fetch]

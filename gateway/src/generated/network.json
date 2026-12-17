@@ -78,6 +78,10 @@
     "ci_fix": {
       "daily": 3,
       "budget_cents": 200
+    },
+    "release_announce": {
+      "daily": 6,
+      "budget_cents": 50
     }
   },
   "sandbox_repo": "accordproject/virtual-agent-org-sandbox",
@@ -932,10 +936,17 @@
       "phase": 1,
       "requestable": [
         "github.fix_pr",
-        "github.release_draft"
+        "github.release_draft",
+        "discord.announce"
       ],
       "model": "claude-sonnet-5-5",
-      "effort": "high"
+      "effort": "high",
+      "tasks": {
+        "announce": {
+          "model": "claude-sonnet-5-5",
+          "effort": "low"
+        }
+      }
     },
     "nell": {
       "name": "nell",

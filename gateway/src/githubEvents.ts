@@ -35,10 +35,17 @@ export const WAKE_LIMIT = 10;
 export const DAILY_CHECK = { perRun: 12, total: 100 };
 /** A wake claimed this long ago that never started (the Worker stopped mid-start) is dropped. */
 export const STUCK_MINUTES = 30;
+/** Minutes an announcement wake waits, in case a release is unpublished or deleted at once. */
+export const ANNOUNCE_DELAY = 10;
+/** Tags the gateway passes to Felix. People write tags, so only plain ones. */
+export const RELEASE_TAG = /^[\w.+-]{1,64}$/;
 
 type Payload = Record<string, any>;
 
-/** An event the gateway uses, and whether the PR or issue was opened by a bot. */
+/**
+ * An event the gateway uses, and whether the PR or issue was opened by a bot. A release
+ * is about a repo, not a PR: its target is `owner/repo` and its detail is the tag.
+ */
 export interface Normalised {
   event: GitHubEvent;
   authorBot: boolean;
@@ -48,7 +55,7 @@ const PR_ACTIONS = ["opened", "synchronize", "closed", "reopened", "ready_for_re
 const isBot = (user: Payload | undefined) => user?.type === "Bot" || String(user?.login ?? "").endsWith("[bot]");
 
 /**
- * The PRs and issues a delivery is about, in the repos in scope. Empty for anything
+ * The PRs, issues and releases a delivery is about, in the repos in scope. Empty for anything
  * the gateway doesn't use, including everything from the network's own repo.
  */
 export async function normalise(ctx: Ctx, name: string, delivery: string, p: Payload): Promise<Normalised[]> {
@@ -89,6 +96,13 @@ export async function normalise(ctx: Ctx, name: string, delivery: string, p: Pay
       if (action !== "completed" || !["pull_request", "pull_request_target"].includes(run?.event)) return [];
       const numbers = await runPulls(ctx, repo, run);
       return numbers.flatMap((n) => one(n, { sha: run.head_sha, detail: run.conclusion ?? null }));
+    }
+    case "release": {
+      // Decision 97: a published stable release gets Felix's announcement. Pre-releases
+      // are the maintainers' call, as in decision 88.
+      const tag = String(p.release?.tag_name ?? "");
+      if (action !== "published" || p.release?.draft || p.release?.prerelease || !RELEASE_TAG.test(tag)) return [];
+      return [{ event: { delivery, target: full.toLowerCase(), event: name, action, actor, association: null, sha: null, detail: tag }, authorBot: false }];
     }
     default:
       return [];
@@ -151,6 +165,10 @@ export async function applyEvent(ctx: Ctx, n: Normalised): Promise<void> {
       case "pull_request_review_thread.resolved":
       case "pull_request_review_thread.unresolved":
         await onPrMoved(ctx, e.target);
+        break;
+      case "release.published":
+        // Once per tag: the wake's sha column holds the tag.
+        await ctx.db.queueWake({ trigger: "release_announce", target: e.target, sha: e.detail!, agent: "felix", delayMinutes: ANNOUNCE_DELAY });
         break;
     }
     await ctx.db.audit({ event_type: `github.${e.event}.${e.action}`, detail: { target: e.target, delivery: e.delivery, ...(e.detail ? { detail: e.detail } : {}) } });
@@ -305,6 +323,13 @@ async function drop(ctx: Ctx, w: Wake, why: string) {
 
 /** Whether the wake still applies, by the PR as it is now. */
 async function recheck(ctx: Ctx, w: Wake): Promise<Verdict> {
+  if (w.trigger === "release_announce") {
+    // Decision 97: announce only a release that is still published, and stable.
+    const rel = await (await ctx.github()).releaseByTag(parseTarget(w.target)!, w.sha);
+    if (!rel || rel.draft) return { drop: `release ${w.sha} is no longer published` };
+    if (rel.prerelease) return { drop: `release ${w.sha} is now a pre-release` };
+    return { go: true };
+  }
   const ref = parseTarget(w.target) as Required<RepoRef>;
   if (w.trigger === "first_response") {
     // Asks GitHub, not the events received: the close delivery may have been missed.
@@ -367,8 +392,9 @@ async function start(ctx: Ctx, w: Wake, budgetCents: number, f?: PrFacts) {
     await ctx.db.setTask(task.id, "running", sessionId);
   } else {
     // A review wake runs as Mira's review task and a first response as her triage task
-    // (decision 65); a failed-CI diagnosis runs on her default model and effort.
-    const task = w.trigger === "review" ? "review" : w.trigger === "first_response" ? "triage" : undefined;
+    // (decision 65); a failed-CI diagnosis runs on her default model and effort. Felix's
+    // release announcement runs as his announce task (decision 97).
+    const task = ({ review: "review", first_response: "triage", release_announce: "announce" } as Partial<Record<Wake["trigger"], string>>)[w.trigger];
     const model = task ? taskModel(ctx, w.agent, task) : undefined;
     sessionId = await startSession(ctx, w.agent, wakePrompt(w), "github", "schedule", { budgetCents, ...(model ? { model } : {}) });
   }
@@ -376,8 +402,17 @@ async function start(ctx: Ctx, w: Wake, budgetCents: number, f?: PrFacts) {
   await ctx.db.audit({ agent: w.agent, session_id: sessionId, event_type: "gateway.wake_started", detail: { trigger: w.trigger, target: w.target, sha: w.sha || undefined } });
 }
 
-/** What a review, failed-CI or first-response wake tells Mira: the trigger, target and head, nothing from GitHub. */
+/**
+ * What a review, failed-CI or first-response wake tells Mira, or a release wake tells
+ * Felix: the trigger, target and head or tag, nothing else from GitHub.
+ */
 export function wakePrompt(w: Pick<Wake, "trigger" | "target" | "sha"> & { note?: string | null }): string {
+  if (w.trigger === "release_announce") {
+    return [
+      `GitHub wake: release ${w.sha} of ${w.target} was published.`,
+      'Follow "Announcing a published release" in your instructions, for this release only. Then end the session.',
+    ].join("\n");
+  }
   if (w.trigger === "review") {
     return [
       `GitHub wake: review ${w.target} at ${w.sha.slice(0, 7)}. CI has finished and there is no review at this head.`,
