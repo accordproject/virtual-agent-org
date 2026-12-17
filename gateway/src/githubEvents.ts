@@ -66,17 +66,17 @@ export async function normalise(ctx: Ctx, name: string, delivery: string, p: Pay
   const pr = p.pull_request;
   switch (name) {
     case "pull_request":
-      if (!PR_ACTIONS.includes(action)) return [];
+      if (!pr?.number || !PR_ACTIONS.includes(action)) return [];
       return one(
         pr.number,
         { sha: pr.head?.sha ?? null, association: pr.author_association ?? null, detail: action === "closed" ? (pr.merged ? "merged" : "closed") : null },
         isBot(pr.user),
       );
     case "pull_request_review":
-      if (!["submitted", "dismissed"].includes(action)) return [];
+      if (!pr?.number || !["submitted", "dismissed"].includes(action)) return [];
       return one(pr.number, { sha: p.review?.commit_id ?? pr.head?.sha ?? null, detail: String(p.review?.state ?? "").toLowerCase() || null });
     case "pull_request_review_thread":
-      if (!["resolved", "unresolved"].includes(action)) return [];
+      if (!pr?.number || !["resolved", "unresolved"].includes(action)) return [];
       return one(pr.number, {});
     case "issues":
       if (!["opened", "closed", "reopened"].includes(action) || p.issue?.pull_request) return [];
@@ -87,8 +87,8 @@ export async function normalise(ctx: Ctx, name: string, delivery: string, p: Pay
     case "workflow_run": {
       const run = p.workflow_run;
       if (action !== "completed" || !["pull_request", "pull_request_target"].includes(run?.event)) return [];
-      const numbers = await runPulls(ctx, repo, run);
-      return numbers.flatMap((n) => one(n, { sha: run.head_sha, detail: run.conclusion ?? null }));
+      const numbers = await runPulls(ctx, repo, run, p.repository?.id);
+      return numbers.flatMap((n) => one(n, { sha: run.head_sha ?? null, detail: run.conclusion ?? null }));
     }
     default:
       return [];
@@ -99,9 +99,11 @@ export async function normalise(ctx: Ctx, name: string, delivery: string, p: Pay
  * The PRs a workflow run belongs to. GitHub names them for branches in the repo; for a
  * fork it names none, so the gateway finds the open PR with that head.
  */
-async function runPulls(ctx: Ctx, repo: RepoRef, run: Payload): Promise<number[]> {
-  const listed = (run.pull_requests ?? []).filter((x: Payload) => x.base?.repo?.id === undefined || x.base.repo.id === run.repository?.id);
+async function runPulls(ctx: Ctx, repo: RepoRef, run: Payload, repoId?: number): Promise<number[]> {
+  const targetRepoId = run.repository?.id ?? repoId;
+  const listed = (run.pull_requests ?? []).filter((x: Payload) => x.base?.repo?.id === undefined || x.base.repo.id === targetRepoId);
   if (listed.length) return listed.map((x: Payload) => Number(x.number));
+  if (!run.head_sha) return [];
   const open = await (await ctx.github()).openPulls(repo);
   return open.filter((x) => x.headRefOid === run.head_sha).map((x) => x.number);
 }

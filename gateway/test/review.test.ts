@@ -876,6 +876,18 @@ describe("approving maintainers' low-risk PRs (decision 87)", () => {
       expect(JSON.parse(v.reasons)).toEqual(["author: contrib is not in people.yaml", "assessment: missing or malformed"]);
     });
 
+    it("records a label-read failure instead of blaming a missing ai/kind label", async () => {
+      const { ctx, fakes, gh } = setup({ mode: "on" });
+      gh.labels = async () => {
+        throw new Error("GitHub GET /labels: 503");
+      };
+      await check(ctx, fakes);
+      expect(gh.approvals).toHaveLength(0);
+      const [v] = await verdicts(ctx);
+      expect(v.eligible).toBe(0);
+      expect(JSON.parse(v.reasons)).toEqual(["kind: couldn't read the labels (GitHub GET /labels: 503)"]);
+    });
+
     it("when off, writes no verdict", async () => {
       const { ctx, fakes, gh } = setup({ mode: "off" });
       await check(ctx, fakes);
@@ -1005,12 +1017,30 @@ describe("approving maintainers' low-risk PRs (decision 87)", () => {
       await ctx.db.addAutoApproveVerdict({ repo: "accordproject/apap", number: 4, sha: "b".repeat(40), author: "contrib", mode: "shadow", eligible: false, reasons: ["author: contrib is not in people.yaml", "kind: no ai/kind label"], confidence: null });
       await ctx.db.recordGitHubEvent({ delivery: "d1", target: T, event: "pull_request_review", action: "submitted", actor: "alikhan", association: null, sha: HEAD, detail: "changes_requested" });
       await ctx.db.recordGitHubEvent({ delivery: "d2", target: T, event: "pull_request_review", action: "submitted", actor: "samlee", association: null, sha: HEAD, detail: "changes_requested" }); // the author: not counted
+      await ctx.db.recordGitHubEvent({ delivery: "d3", target: T, event: "pull_request_review", action: "submitted", actor: "dependabot[bot]", association: null, sha: HEAD, detail: "changes_requested" }); // a bot: not counted
       const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
       const a = JSON.parse(await handleTool(ctx, "vera", "s", "read_audit", { since })).auto_approve;
       expect(a).toMatchObject({ verdicts: 2, by_mode: { shadow: 2 }, eligible: 1, approvals: 0, eligible_later_changes_requested: 1, eligible_later_reverted_or_fixed: 0, paused: null });
       expect(a.ineligible_by_gate).toEqual([{ gate: "author", count: 1 }, { gate: "kind", count: 1 }]);
       expect(a.eligible_went_wrong).toEqual([{ target: T, sha: "abcdef1", approved: false, changes_requested_by: ["alikhan"], outcomes: [] }]);
       expect(a.earlier_eligible_went_wrong).toEqual([]);
+    });
+
+    it("summarises mixed on/shadow verdicts, withdrawn approvals, and empty windows", async () => {
+      const { ctx, fakes, gh } = setup({ mode: "on" });
+      gh.onApprove = () => {
+        gh.pr.head = "3".repeat(40);
+      };
+      await check(ctx, fakes);
+      await ctx.db.addAutoApproveVerdict({ repo: "accordproject/apap", number: 4, sha: "b".repeat(40), author: "samlee", mode: "shadow", eligible: true, reasons: [], confidence: 9 });
+      const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
+      const a = JSON.parse(await handleTool(ctx, "vera", "s", "read_audit", { since })).auto_approve;
+      expect(a).toMatchObject({ verdicts: 2, by_mode: { on: 1, shadow: 1 }, eligible: 2, approvals: 1, withdrawn: 1, eligible_went_wrong: [] });
+      const empty = JSON.parse(await handleTool(ctx, "vera", "s", "read_audit", {
+        since: new Date(Date.now() + 86_400_000).toISOString(),
+        until: new Date(Date.now() + 2 * 86_400_000).toISOString(),
+      })).auto_approve;
+      expect(empty).toMatchObject({ verdicts: 0, by_mode: {}, eligible: 0, approvals: 0, withdrawn: 0, ineligible_by_gate: [] });
     });
 
     it("reports a failure this period of a verdict from an earlier period", async () => {
