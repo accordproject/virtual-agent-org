@@ -23,9 +23,10 @@ export function addRepoToNetworkYaml(text: string, repo: string): string | null 
 }
 
 /** context/accord.md with the marker line replaced by the repos in scope. */
-export function renderContext(text: string, repos: string[], sandbox: string): string {
+export function renderContext(text: string, repos: string[], sandbox: string, dateVersioned: string[] = []): string {
   if (!text.includes(REPOS_MARKER)) throw new Error(`context/accord.md: missing the line ${REPOS_MARKER}`);
-  const lines = repos.map((r) => `- ${r}`);
+  const dated = new Set(dateVersioned.map((r) => r.toLowerCase()));
+  const lines = repos.map((r) => `- ${r}${dated.has(r.toLowerCase()) ? " (date versions: vYYYY.MM.DD)" : ""}`);
   if (sandbox) lines.push(`- ${sandbox} (for testing the network itself)`);
   return text.replace(REPOS_MARKER, lines.join("\n"));
 }

@@ -89,6 +89,8 @@ export interface NetworkConfig {
   /** The network's own code (decision 51); never one of `repos`. */
   network_repo: string;
   repos: string[];
+  /** Repos released with date versions, vYYYY.MM.DD, rather than semver (decision 96); lower case. */
+  date_versioned?: string[];
   action_kinds: Record<string, ActionKind>;
   agents: Record<string, AgentConfig>;
   people?: Person[];

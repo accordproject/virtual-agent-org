@@ -25,6 +25,11 @@ test("renderContext lists the repos and the sandbox in place of the marker", () 
   assert.equal(out, "## Repos in scope\n\n- accordproject/concerto\n- accordproject/sandbox (for testing the network itself)\n\n## Next");
 });
 
+test("renderContext marks date-versioned repos (decision 96)", () => {
+  const out = renderContext(REPOS_MARKER, ["accordproject/concerto", "accordproject/template-playground"], "", ["AccordProject/Template-Playground"]);
+  assert.equal(out, "- accordproject/concerto\n- accordproject/template-playground (date versions: vYYYY.MM.DD)");
+});
+
 test("renderContext refuses a context file without the marker", () => {
   assert.throws(() => renderContext("## Repos in scope\n", [], ""), /missing the line/);
 });

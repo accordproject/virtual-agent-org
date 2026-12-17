@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ACTIONS, ActionInvalid, firstResponseProblems, validateAction } from "../src/actions";
+import { ACTIONS, ActionInvalid, firstResponseProblems, releaseTagProblem, validateAction } from "../src/actions";
 import { NETWORK as COMPILED } from "../src/config";
 import type { Ctx } from "../src/context";
 import { executeDecision } from "../src/executors";
@@ -393,6 +393,42 @@ describe("github.release_draft (decision 88)", () => {
     expect(problems(ctx, "github.release_draft", REPO, { tag: "3.1.0", body: NOTES, sha: MAIN })).toEqual(["payload.tag must be v and a version, such as v1.2.3"]);
   });
 
+  describe("date versions (decision 96)", () => {
+    const SITE = "accordproject/template-playground";
+    const NOW = new Date("2026-12-17T10:00:00Z");
+    const siteCtx = () =>
+      makeTestCtx({ network: { ...NETWORK, repos: [...NETWORK.repos, SITE], date_versioned: [SITE], action_kinds: ALL_KINDS } }).ctx;
+
+    it("takes the day's date, and a counter for a second release that day", () => {
+      const ctx = siteCtx();
+      expect(releaseTagProblem(ctx, SITE, "v2026.12.17", NOW)).toBeNull();
+      expect(releaseTagProblem(ctx, SITE, "v2026.12.17.2", NOW)).toBeNull();
+      expect(releaseTagProblem(ctx, "AccordProject/Template-Playground", "v2026.12.16", NOW)).toBeNull();
+    });
+
+    it("refuses semver, a counter of 0 or 1, an unreal date and a stale one", () => {
+      const ctx = siteCtx();
+      expect(releaseTagProblem(ctx, SITE, "v1.0.0", NOW)).toBe("payload.tag must be v and the date for this repo, such as v2026.12.17, or v2026.12.17.2 for a second release that day");
+      expect(releaseTagProblem(ctx, SITE, "v2026.12.17.1", NOW)).toMatch(/must be v and the date/);
+      expect(releaseTagProblem(ctx, SITE, "v2026.12.7", NOW)).toMatch(/must be v and the date/);
+      expect(releaseTagProblem(ctx, SITE, "v2026.02.30", NOW)).toBe("payload.tag: v2026.02.30 is not a real date");
+      expect(releaseTagProblem(ctx, SITE, "v2026.12.10", NOW)).toBe("payload.tag must carry today's date (v2026.12.17), not 2026.12.10");
+    });
+
+    it("keeps the other repos on semver", () => {
+      const ctx = siteCtx();
+      expect(releaseTagProblem(ctx, REPO, "v3.1.0", NOW)).toBeNull();
+      expect(releaseTagProblem(ctx, REPO, "v2026.12.17", NOW)).toBe("payload.tag must be a semver version for this repo, such as v1.2.3, not a date");
+    });
+
+    it("checks the tag when Felix asks", () => {
+      const today = new Date().toISOString().slice(0, 10).replaceAll("-", ".");
+      const ctx = siteCtx();
+      expect(problems(ctx, "github.release_draft", SITE, { tag: `v${today}`, body: NOTES, sha: MAIN })).toEqual([]);
+      expect(problems(ctx, "github.release_draft", SITE, { tag: "v1.0.0", body: NOTES, sha: MAIN })[0]).toMatch(/must be v and the date for this repo/);
+    });
+  });
+
   it("makes a draft at the reviewed commit without a card, and pings the repo's maintainers", async () => {
     const gh = fakeReleases();
     const { ctx, fakes } = felixCtx(gh);
@@ -402,6 +438,7 @@ describe("github.release_draft (decision 88)", () => {
     expect(fakes.ops).toHaveLength(1);
     expect(fakes.ops[0].text).toContain("Draft release v3.1.0 of accordproject/concerto is ready for a maintainer (accordproject/maintainers-concerto)");
     expect(fakes.ops[0].text).toContain("Not pinged (no Discord id): Sam Lee, gone-login");
+    expect(fakes.ops[0].text).toContain("runs the repo's release workflow (an npm publish, or a site deploy)");
     expect(fakes.ops[0].ids.sort()).toEqual(["123456789012345678", "223456789012345678"]);
     // No card for Matt: the decision ran at once.
     expect(fakes.sent).toEqual([]);

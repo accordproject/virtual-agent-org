@@ -1280,3 +1280,36 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
   refuses a `github.release_draft` tag without the `v`.
 - Not chosen: the gateway checking the notes' structure, which would refuse a small
   fix release with nothing to highlight.
+
+**95. The playground is released like the other repos** · RESOLVED (amends 88)
+
+- template-playground publishes no package: it is a website on AWS. Every push to
+  `main` started a deploy that waited for a maintainer's approval, with no tag and no
+  notes, so Felix's release run had nothing to read and skipped it.
+- The playground's deploy now runs when a GitHub release is published, as the npm
+  repos' publish does (a PR to that repo, for its maintainers). Felix proposes its
+  releases as drafts with notes, and a maintainer publishes one to deploy it. A
+  maintainer can deploy an earlier tag by hand to roll back.
+- A repo's first release is `v1.0.0`, from the commit its deploy workflow last
+  deployed. Felix skips a repo with no release whose workflow doesn't run on a
+  published release.
+- Not chosen: keeping a deploy on every push and having Felix ask maintainers to
+  approve the newest one, which gives no tags or notes on GitHub; drafting releases
+  as a changelog with deploys kept separate, which gives maintainers two steps that
+  can drift apart.
+
+**96. Websites are released with date versions** · RESOLVED (amends 95)
+
+- template-playground is a hosted website: nothing depends on it by version, and
+  semver's "breaking" has no clear meaning for it. Its releases are tagged with the
+  date instead.
+- A repo listed under `github.date_versioned` in `network.yaml` is tagged `v` and the
+  UTC date Felix drafts the release (`v2026.12.17`), with `.2`, `.3` for further
+  releases the same day. The release page shows when it was published.
+- The gateway refuses a date-versioned repo's tag that isn't today's date (a day
+  either side allowed), and a date tag on any other repo. The other repos stay on
+  semver, with a first release of `v1.0.0`.
+- Not chosen: semver for the playground, which keeps every repo the same but makes
+  maintainers decide what a breaking change to a website is; a year, month and counter
+  (`v2026.12.0`), which is valid semver but doesn't show the day; the date a maintainer
+  publishes, which Felix can't know and would mean renaming the tag by hand.
