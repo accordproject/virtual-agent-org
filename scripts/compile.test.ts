@@ -182,6 +182,14 @@ test("validate keeps the network repo out of repos and the sandbox", () => {
   assert.ok(withRepos([...cfg.network.github.repos, sandbox]).includes(`github.repos: ${sandbox} is the sandbox repo, not a repo in scope (decision 51)`));
 });
 
+test("validate takes date-versioned repos only from the repos in scope (decision 96)", () => {
+  const cfg = loadAll();
+  const withDated = (date_versioned: string[]) => validate({ ...cfg, network: { ...cfg.network, github: { ...cfg.network.github, date_versioned } } });
+  assert.deepEqual(withDated(["accordproject/template-playground"]), validate(cfg));
+  assert.ok(withDated(["accordproject/elsewhere"]).includes('github.date_versioned: "accordproject/elsewhere" is not in github.repos'));
+  assert.deepEqual(compile(cfg).date_versioned, ["accordproject/template-playground"]);
+});
+
 test("validate lets only ada request spec.change", () => {
   const cfg = loadAll();
   const mira = cfg.permissions.agents.mira;

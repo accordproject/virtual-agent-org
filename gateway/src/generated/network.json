@@ -106,6 +106,9 @@
     "accordproject/techdocs",
     "accordproject/concerto-docs"
   ],
+  "date_versioned": [
+    "accordproject/template-playground"
+  ],
   "action_kinds": {
     "github.merge": {
       "risk": "medium",

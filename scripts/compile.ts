@@ -245,6 +245,9 @@ export function validate(cfg = loadAll()): string[] {
   const repos = network.github.repos ?? [];
   if (!Array.isArray(repos)) errs.push("github.repos must be a list");
   else for (const r of repos) if (!REPO_RE.test(String(r))) errs.push(`github.repos: "${r}" should be owner/name`);
+  const dated = network.github.date_versioned ?? [];
+  if (!Array.isArray(dated)) errs.push("github.date_versioned must be a list");
+  else for (const r of dated) if (!(Array.isArray(repos) ? repos : []).includes(r)) errs.push(`github.date_versioned: "${r}" is not in github.repos`);
   if (!readText("context/accord.md").includes(REPOS_MARKER)) errs.push(`context/accord.md: keep the line ${REPOS_MARKER}; deploy fills in the repos there`);
 
   const seenIds = new Set<string>();
@@ -451,6 +454,7 @@ export function compile(cfg = loadAll()) {
       },
     },
     repos: network.github.repos ?? [],
+    date_versioned: (network.github.date_versioned ?? []).map((r) => r.toLowerCase()),
     action_kinds: permissions.action_kinds,
     discord_approval_max_risk: permissions.discord_approval_max_risk ?? "none",
     maintainer_approval_max_risk: permissions.maintainer_approval_max_risk ?? "none",

@@ -168,8 +168,8 @@ async function ensureEnvironment(open: boolean) {
 
 /** context/accord.md with the repos in scope filled in from config/network.yaml. */
 function sharedContext(): string {
-  const { repos, sandbox_repo } = cfg.network.github;
-  return renderContext(readText("context/accord.md"), repos ?? [], sandbox_repo);
+  const { repos, sandbox_repo, date_versioned } = cfg.network.github;
+  return renderContext(readText("context/accord.md"), repos ?? [], sandbox_repo, date_versioned ?? []);
 }
 
 async function ensureSharedMemory() {

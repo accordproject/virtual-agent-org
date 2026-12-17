@@ -388,6 +388,30 @@ const githubRelease: ActionSpec = {
 
 /** A release version tag: v1.2.3, optionally with a pre-release suffix. Always v-prefixed. */
 const RELEASE_TAG = /^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
+/** A date version tag (decision 96): v2026.12.17, or v2026.12.17.2 for a second release that day. */
+const DATE_TAG = /^v(\d{4})\.(\d{2})\.(\d{2})(?:\.([2-9]|[1-9]\d+))?$/;
+
+/** Whether a repo is released with date versions rather than semver (decision 96). */
+export const dateVersioned = (ctx: Ctx, repo: string) => (ctx.network.date_versioned ?? []).includes(repo.toLowerCase());
+
+/**
+ * What's wrong with a release tag for this repo, or null. Semver repos take v1.2.3; date
+ * repos take the UTC day the release is drafted, with a day either side for a run that
+ * crosses midnight or works in local time.
+ */
+export function releaseTagProblem(ctx: Ctx, repo: string, tag: string, now = new Date()): string | null {
+  const date = DATE_TAG.exec(tag);
+  if (!dateVersioned(ctx, repo)) {
+    if (date) return "payload.tag must be a semver version for this repo, such as v1.2.3, not a date";
+    return RELEASE_TAG.test(tag) ? null : "payload.tag must be v and a version, such as v1.2.3";
+  }
+  const today = now.toISOString().slice(0, 10).replaceAll("-", ".");
+  if (!date) return `payload.tag must be v and the date for this repo, such as v${today}, or v${today}.2 for a second release that day`;
+  const day = Date.UTC(+date[1], +date[2] - 1, +date[3]);
+  if (new Date(day).toISOString().slice(0, 10) !== `${date[1]}-${date[2]}-${date[3]}`) return `payload.tag: ${tag} is not a real date`;
+  if (Math.abs(day - now.getTime()) > 36 * 3600_000) return `payload.tag must carry today's date (v${today}), not ${tag.slice(1, 11)}`;
+  return null;
+}
 
 /**
  * Why a draft release can't be created now, or [] when it can (decision 88): the default
@@ -427,7 +451,8 @@ const githubReleaseDraft: ActionSpec = {
     const f = new Fields(payload);
     const ref = repoTarget(ctx, target, f.problems, "none");
     const tag = f.text("tag", { required: true });
-    if (tag && !RELEASE_TAG.test(tag)) f.problems.push("payload.tag must be v and a version, such as v1.2.3");
+    const tagProblem = tag ? releaseTagProblem(ctx, ref ? `${ref.owner}/${ref.repo}` : "", tag) : null;
+    if (tagProblem) f.problems.push(tagProblem);
     const name = f.text("name", { max: 200 });
     const body = f.text("body", { required: true, aliases: NOTES_ALIASES.slice(1), max: 125_000 });
     const sha = f.sha("sha");

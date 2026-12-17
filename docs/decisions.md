@@ -1297,3 +1297,19 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
   approve the newest one, which gives no tags or notes on GitHub; drafting releases
   as a changelog with deploys kept separate, which gives maintainers two steps that
   can drift apart.
+
+**96. Websites are released with date versions** · RESOLVED (amends 95)
+
+- template-playground is a hosted website: nothing depends on it by version, and
+  semver's "breaking" has no clear meaning for it. Its releases are tagged with the
+  date instead.
+- A repo listed under `github.date_versioned` in `network.yaml` is tagged `v` and the
+  UTC date Felix drafts the release (`v2026.12.17`), with `.2`, `.3` for further
+  releases the same day. The release page shows when it was published.
+- The gateway refuses a date-versioned repo's tag that isn't today's date (a day
+  either side allowed), and a date tag on any other repo. The other repos stay on
+  semver, with a first release of `v1.0.0`.
+- Not chosen: semver for the playground, which keeps every repo the same but makes
+  maintainers decide what a breaking change to a website is; a year, month and counter
+  (`v2026.12.0`), which is valid semver but doesn't show the day; the date a maintainer
+  publishes, which Felix can't know and would mean renaming the tag by hand.
