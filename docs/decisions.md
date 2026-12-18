@@ -1335,3 +1335,27 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
   public with no approval; Juno, the long-term home for outward posts, who isn't active
   in phase 1; letting the repo's maintainers approve announcements, since the channel
   is public and releases are few.
+
+**98. Reviews ask whether a change is right** · RESOLVED (amends 69)
+
+- A month of Mira's reviews under the review method (176 PRs, 18 read in full against
+  later maintainer, contributor and Copilot feedback) showed her blocking findings
+  were right and her duplicate checks useful. Maintainers rejected or redirected PRs
+  she had found no problems in: the premise was wrong (intended behaviour under the
+  specification), the fix belonged in another repo, or a maintainer's request for
+  changes was still open. She also missed the same bug in sibling files and items on a
+  repo's own review checklist, and re-reviewed the same code with nits.
+- The method now reads the issue and existing reviews before the code, asks whether the change is right
+  and in the right repo, traces a bug fix's case by hand, works through the repo's
+  checklist, looks for the same bug elsewhere, calls a PR ready only once the premise
+  holds and no maintainer request is open, and reviews only what changed since the
+  last review. The review check confirms findings about the premise or the discussion
+  against the issue and PR thread. A later PR that fixes a finding counts as acted on.
+- Each repo keeps one file of instructions for agents, `AGENTS.md`. Other agent files
+  (`CLAUDE.md`, `.github/copilot-instructions.md`) only point to it, so the guidance
+  can't diverge; a PR that adds instructions elsewhere gets a conventions finding. Each
+  repo's `AGENTS.md` gets the review lessons in its Reviewing section, through PRs
+  that maintainers review. This repo follows the same rule: its guidance moved from
+  `CLAUDE.md` to `AGENTS.md`.
+- Not chosen: an alert when a PR merges with a blocking finding still open, or posting
+  blocking reviews as "request changes". Maintainers keep merging as they judge.

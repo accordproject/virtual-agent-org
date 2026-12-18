@@ -34,9 +34,29 @@ beat ten that are plausible. No findings is a valid result: never invent one.
 1. Read the PR title, body and linked issue. Write down, for yourself, in one
    sentence: what the change is meant to do and why.
 2. Read the repo's `AGENTS.md` and `CONTRIBUTING.md` as they are on the base branch,
-   and your notes for the repo. These say what this project cares about.
+   and your notes for the repo. These say what this project cares about. `AGENTS.md`
+   is the one file of instructions for agents: other files such as `CLAUDE.md` or
+   `.github/copilot-instructions.md` should only point to it. A PR that adds
+   instructions to one of those files is a **conventions** finding: they belong in
+   `AGENTS.md`.
 3. Look at the whole diff once without commenting: which files, how big, what kind
    of change. A change that does two unrelated things is itself worth a finding.
+4. Read what people have already said: the linked issue's comments, and every review
+   and comment on the PR, by maintainers, contributors and other bots. A maintainer's
+   request for changes that isn't addressed at this head is a finding, and usually
+   the most important one: say which request and what is still missing. Don't repeat
+   a point someone has made and the author has answered.
+5. Ask whether it is the right change, before whether the code is right:
+   - Is the reported bug the intended behaviour? Check the Concerto or TemplateMark
+     specification, the issue and earlier maintainer comments. Clamping or rejecting
+     a value the specification limits is not a bug.
+   - Does the fix belong in this repo? If the faulty code lives in a dependency (for
+     example template-engine, used by the playground), the fix belongs there first.
+   - Do other open or merged PRs on the same issue or files already cover it, or
+     decide against it? Name them.
+
+   A wrong premise, or a fix in the wrong repo, is a **blocking** **design** finding,
+   and it is the review: drop the nits.
 
 ## 2. Read the tests first
 
@@ -48,6 +68,9 @@ Tests show what the author thinks the code does.
   against the code path: if you can point to a plausible bug the test would miss,
   say which.
 - Are edge cases covered: empty, missing, very large, malformed input?
+- For a bug fix, trace the case from the issue through the new code by hand, and
+  check the result is the right answer, not only the one the test expects. A fix
+  can pass its own test and still be wrong.
 
 ## 3. Read the code, by area
 
@@ -59,7 +82,8 @@ judge each change in place. Skip what linters, type checks and CI already enforc
 - Edge cases: null and undefined, empty collections, off-by-one, time zones and
   dates, number precision, unhandled promise rejections, `async` without `await`.
 - State: shared mutable state, ordering assumptions, races in code that really runs
-  concurrently.
+  concurrently. Where state is saved and set for a nested call (a parent id, a
+  current path, a scope), check that every value is put back afterwards.
 - Work that grows without bound: loops over input of unknown size, repeated network
   or file calls in a loop.
 
@@ -100,7 +124,15 @@ judge each change in place. Skip what linters, type checks and CI already enforc
 
 **conventions**
 - What the repo's `AGENTS.md`, `CONTRIBUTING.md` and CODEOWNERS ask for. Cite the
-  rule.
+  rule. Where the guidance has a numbered review checklist, go through it one item
+  at a time.
+
+**The same bug next door**
+- When the PR fixes a pattern (a URL or input check, escaping, a validator, a
+  guard), search the base branch for the same pattern elsewhere: sibling settings,
+  other visitors or retrievers. Each place left unfixed is a **should-fix** finding
+  on a file the PR changes, naming the other file, unless the PR says it is left for
+  a follow-up.
 
 **hygiene**
 - DCO sign-off and licence headers. Never blocking on its own.
@@ -109,7 +141,9 @@ judge each change in place. Skip what linters, type checks and CI already enforc
 
 For each candidate finding:
 
-1. Find the exact line. If you can't point at the code, drop it.
+1. Find the exact line. If you can't point at the code, drop it. A finding about the
+   premise or an open request points instead at the issue, the comment or the
+   specification it relies on.
 2. Look for what rules it out: a caller that never passes that value, a guard
    earlier on, a type that forbids it, a test that covers it. If something does,
    drop it.
@@ -162,9 +196,19 @@ Two or three sentences: what the PR does, whether it is ready, and exactly what
 would make it mergeable. If it is ready, say so and say what is good about it,
 specifically. Accurate praise helps the author trust the rest.
 
+Call a PR ready only after step 1 found the premise sound and no maintainer request
+open. With no findings, say what you checked.
+
+## When you have reviewed this PR before
+
+Review only what changed since the head you last reviewed. Don't raise nits on code
+you have already seen. If only a rebase or a merge of the base branch changed it, say
+so and add no new findings.
+
 ## When you check someone else's draft
 
 Treat each draft finding as a claim. Open the code at the head commit and repeat
-step 4 for it. Keep what holds, drop what doesn't, and fix severity and confidence
+step 4 for it. Confirm a finding about the premise, an open request or the same bug
+in another file against the issue, the PR discussion or that file at the base branch. Keep what holds, drop what doesn't, and fix severity and confidence
 where the draft got them wrong. Then make one more pass of step 3 for blocking
 problems the draft missed, looking hardest at correctness, api_compat and security.

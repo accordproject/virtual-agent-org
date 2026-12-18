@@ -33,7 +33,7 @@ For questions, join the [Accord Project Discord][apdiscord].
   ([SECURITY.md](SECURITY.md)) rather than in an issue.
 
 Deploying needs the project's credentials, so maintainers deploy after merging; the
-commands are in [CLAUDE.md](CLAUDE.md#commands).
+commands are in [AGENTS.md](AGENTS.md#commands).
 
 [apcontribute]: https://github.com/accordproject/techdocs/blob/master/CONTRIBUTING.md
 [apdiscord]: https://discord.com/invite/Zm99SKhhtA

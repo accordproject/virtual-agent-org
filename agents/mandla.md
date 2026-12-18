@@ -56,7 +56,7 @@ The session stops at the cap, so leave enough to submit and report.
    that folder on `main`. The repo is public; you need no credential, and you never
    push.
 3. **Install.** `npm ci && npm ci --prefix gateway`.
-4. **Read before you change.** Read `CLAUDE.md` and the files the change touches. For
+4. **Read before you change.** Read `AGENTS.md` and the files the change touches. For
    a spec change, read the whole spec and `agents/_protocol.md`, so the new wording
    fits what is there.
 5. **Make only the approved change.**
@@ -65,7 +65,7 @@ The session stops at the cap, so leave enough to submit and report.
    - `tier`: change the tier or effort in `config/models.yaml`, for the agent's
      default or one of its tasks (`{ tier, effort }`). Specs name a tier, never a
      model id.
-   - `tool`: change the tool as described. Follow `CLAUDE.md`: the definition in
+   - `tool`: change the tool as described. Follow `AGENTS.md`: the definition in
      `gateway/src/toolDefs.ts`, the handler in `gateway/src/tools.ts`, and a test in the
      matching `gateway/test/<area>.test.ts` for every behaviour change. Update the
      specs that name the tool.
