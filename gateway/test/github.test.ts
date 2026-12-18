@@ -187,6 +187,42 @@ describe("normalising events", () => {
     const push = { ...run, workflow_run: { ...run.workflow_run, event: "push" } };
     expect(await normalise(ctx, "workflow_run", "d-4", push)).toEqual([]);
   });
+
+  it("handles workflow_run edge cases: pull_request_target, repo id fallback, cross-repo filter, and missing head_sha", async () => {
+    const { ctx, gh } = setup();
+    gh.openPullsList = [{ number: 12, headRefOid: HEAD }, { number: 14, headRefOid: HEAD }];
+    // Listed PR matches top-level repository.id even when workflow_run.repository is omitted (no openPulls lookup).
+    const listed = {
+      action: "completed",
+      repository: { ...repo(), id: 99 },
+      workflow_run: { event: "pull_request_target", head_sha: HEAD, conclusion: "failure", pull_requests: [{ number: 15, base: { repo: { id: 99 } } }] },
+    };
+    const outListed = await normalise(ctx, "workflow_run", "d-5", listed);
+    expect(outListed.map((n) => [n.event.target, n.event.detail])).toEqual([["accordproject/concerto#15", "failure"]]);
+    // Non-completed workflow_run actions are ignored.
+    expect(await normalise(ctx, "workflow_run", "d-6", { ...listed, action: "requested" })).toEqual([]);
+    // Cross-repo base.repo.id entries are filtered out and fall back to openPulls matching head_sha.
+    const crossRepo = {
+      action: "completed",
+      repository: { ...repo(), id: 99 },
+      workflow_run: { event: "pull_request", head_sha: HEAD, conclusion: "success", pull_requests: [{ number: 999, base: { repo: { id: 100 } } }] },
+    };
+    const outFallback = await normalise(ctx, "workflow_run", "d-7", crossRepo);
+    expect(outFallback.map((n) => n.event.target)).toEqual(["accordproject/concerto#12", "accordproject/concerto#14"]);
+    // Missing head_sha skips matching and returns empty.
+    const noSha = { action: "completed", repository: repo(), workflow_run: { event: "pull_request", conclusion: "success", pull_requests: [] } };
+    expect(await normalise(ctx, "workflow_run", "d-8", noSha)).toEqual([]);
+  });
+
+  it("normalises pull_request_review_thread resolved and unresolved, and ignores other actions or missing PR", async () => {
+    const { ctx } = setup();
+    const [resolved] = await normalise(ctx, "pull_request_review_thread", "d-9", prEvent("resolved"));
+    expect(resolved.event).toEqual({ delivery: "d-9", target: PR, event: "pull_request_review_thread", action: "resolved", actor: "samlee", association: null, sha: null, detail: null });
+    const [unresolved] = await normalise(ctx, "pull_request_review_thread", "d-10", prEvent("unresolved"));
+    expect(unresolved.event.action).toBe("unresolved");
+    expect(await normalise(ctx, "pull_request_review_thread", "d-11", prEvent("edited"))).toEqual([]);
+    expect(await normalise(ctx, "pull_request_review_thread", "d-12", { action: "resolved", repository: repo(), sender: { login: "samlee" } })).toEqual([]);
+  });
 });
 
 describe("lapsing decisions", () => {
