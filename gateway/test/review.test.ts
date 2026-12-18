@@ -135,6 +135,8 @@ describe("review check (decision 2A)", () => {
     // The check follows Mira's review method (decision 69), mounted from the shared memory store.
     expect(create.text).toContain(PR_REVIEW_SKILL);
     expect(PR_REVIEW_SKILL).toBe("/mnt/memory/virtual-agent-org-shared/reference/skills/pr-review.md");
+    // It confirms findings that aren't about code where they come from (decision 98).
+    expect(create.text).toContain("against the issue, the PR discussion or that file at the base branch");
     expect(create.text).toContain("- blocking (high) · correctness · src/parser.ts:10: null deref when the input is empty");
     expect(create.text).toContain("medium risk (changes code, 40 changed lines)");
     expect(create.text).toContain("in a neutral tone");
