@@ -123,16 +123,22 @@ export function discordCard(d: Decision): DiscordPayload {
   ];
   if (d.status === "open" && d.checks_now) head.push(`**${checksNowTitle(d)}**`, d.checks_now);
   if (!complete && d.status === "open") head.push(`⚠ **Too long to show in full here. Read and approve it in Telegram: /approve ${d.id}**`);
-  if (d.status !== "open") head.push(`**Status:** ${d.status}${d.note ? ` — ${d.note}` : ""}`);
-  if (d.result) head.push(`**Result:** ${d.result}`);
+  const statusLabel = `**Status:** ${d.status}`;
+  const statusAt = d.status !== "open" ? head.push(`${statusLabel}${d.note ? ` — ${d.note}` : ""}`) - 1 : -1;
+  const resultAt = d.result ? head.push(`**Result:** ${d.result}`) - 1 : -1;
 
-  let content = head.join("\n");
-  if (content.length > CONTENT_MAX) {
-    // Shorten the rationale, never the decision line, what approval does, or the status.
-    const over = content.length - CONTENT_MAX + 2;
-    head[2] = `${head[2].slice(0, Math.max(0, head[2].length - over))}…`;
-    content = head.join("\n");
-  }
+  // Over Discord's limit, the message would be cut at the end, where the outcome is. So
+  // shorten the rationale first, then the status note, then the result, each keeping
+  // its label; never the decision line or what approval does.
+  const shorten = (i: number, keep: number) => {
+    const over = head.join("\n").length - CONTENT_MAX;
+    if (i < 0 || over <= 0 || head[i].length <= keep) return;
+    head[i] = `${head[i].slice(0, Math.max(keep, head[i].length - over - 1))}…`;
+  };
+  if (!rationaleInEmbed(d)) shorten(2, 0); // a merge card's rationale is in an embed already
+  shorten(statusAt, statusLabel.length);
+  shorten(resultAt, "**Result:** ".length);
+  const content = head.join("\n");
   const buttons = discordButtons(d).filter((b) => complete || !b.custom_id.startsWith("a:"));
   return { content, buttons, embeds };
 }

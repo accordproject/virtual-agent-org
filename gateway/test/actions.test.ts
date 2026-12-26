@@ -3,6 +3,7 @@ import { ACTIONS, ActionInvalid, firstResponseProblems, releaseTagProblem, valid
 import { NETWORK as COMPILED } from "../src/config";
 import type { Ctx } from "../src/context";
 import { executeDecision } from "../src/executors";
+import { toMessage } from "../src/discordBot";
 import { decisionCard, discordCard, discordCardFits } from "../src/format";
 import { handleTool } from "../src/tools";
 import { HEAD, NETWORK, makeTestCtx } from "./helpers";
@@ -286,6 +287,32 @@ describe("approval cards show what will run", () => {
     const short = await queued(ctx, "github.comment", PR, { text: "Thanks" }, "low");
     expect(discordCardFits(short)).toBe(true);
     expect(discordCard(short).buttons!.map((b) => b.label)).toEqual(["Approve", "Reject", "Ask Ada"]);
+  });
+
+  it("on Discord, a long note or result is shortened so the card still fits and ends with its outcome", async () => {
+    const { ctx } = testCtx();
+    const d = await queued(ctx, "github.comment", PR, { text: "Thanks" }, "low");
+    const note = `Not like this: ${"please rewrite the wording. ".repeat(80)}`; // ~2,200 characters
+    await ctx.db.decide(d.id, "rejected", note);
+    const rejected = discordCard((await ctx.db.getDecision(d.id))!);
+    expect(rejected.content.length).toBeLessThanOrEqual(2000);
+    expect(rejected.content).toContain(`**Status:** rejected — Not like this: please rewrite`);
+    expect(rejected.content).toMatch(/…$/);
+    expect(toMessage(rejected).content).not.toContain("cut short");
+
+    // Both long: each keeps its label, so the result line is never pushed off the end.
+    const e = await queued(ctx, "github.comment", PR, { text: "Thanks" }, "low");
+    await ctx.db.decide(e.id, "approved", note);
+    await ctx.db.markExecuted(e.id, false, `GitHub refused: ${"x".repeat(2500)}`);
+    const failed = discordCard((await ctx.db.getDecision(e.id))!);
+    expect(failed.content.length).toBeLessThanOrEqual(2000);
+    expect(failed.content).toContain("**Status:** failed");
+    expect(failed.content).toContain("**Result:** ");
+
+    // A merge card's rationale is in an embed: its one-line pointer is left alone.
+    const m = await ctx.db.createDecision({ agent: "mira", kind: "github.merge", target: PR, summary: "Merge", rationale: "why", risk: "low", payload: { sha: "abcdef1", merge_method: "squash" } });
+    await ctx.db.decide(m.id, "rejected", note);
+    expect(discordCard((await ctx.db.getDecision(m.id))!).content).toContain("The change, the discussion and the checks are below.");
   });
 });
 
