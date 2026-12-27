@@ -384,13 +384,21 @@ export const TOOLS = {
     owner: "mira",
     description:
       "Review check only. Submit the confirmed findings; the gateway checks them and the text, then posts one review on the PR " +
-      "(a summary plus inline comments) and tells you whether anything is blocking. Public text: write only about the PR.",
+      "(a summary plus inline comments) and tells you whether anything is blocking. Public text: write only about the PR. " +
+      "Every item in findings must include severity, one of blocking, should-fix or nit; a finding without it is refused.",
     input_schema: {
       type: "object",
       properties: {
         target: prTarget,
         summary: str("A short summary for the author: what the PR does well, what must change, what would make it mergeable"),
-        findings: { type: "array", items: finding("The finding as the author will read it: what, why, and a suggested fix") },
+        findings: {
+          type: "array",
+          description:
+            "The confirmed findings; may be empty. Every item must include severity, one of blocking, should-fix or nit, as well as area and summary. " +
+            'A complete finding: {"path": "src/index.js", "line": 42, "severity": "should-fix", "area": "correctness", ' +
+            '"summary": "This returns before the file is closed, so the handle leaks on error. Close it in a finally block."}',
+          items: finding("The finding as the author will read it: what, why, and a suggested fix"),
+        },
         assessment: {
           type: "object",
           description:
