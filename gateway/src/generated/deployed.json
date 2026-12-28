@@ -117,5 +117,9 @@
   },
   "environment_id": "env_0175m2oaFEjxvSHMavExf8LM",
   "shared_memory_store_id": "memstore_016a2PyDfBhNYKi7QkXfsiTp",
-  "open_environment_id": "env_01KQDhjAz6GABwDM5wHesHmC"
+  "open_environment_id": "env_01KQDhjAz6GABwDM5wHesHmC",
+  "deck_template": {
+    "file_id": "file_01Up9gkJ3XUwjrbX8DtswPRe",
+    "sha256": "6dd181b3087bdbb551dcfc5a6b3c40dc863796b25713320ed4b4d960c2795989"
+  }
 }
