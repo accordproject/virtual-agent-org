@@ -119,6 +119,8 @@ export interface NetworkConfig {
    * wakes per UTC day, and each wake's session budget. Absent or 0 wakes = off.
    */
   follow_up?: { daily_wakes: number; budget_cents: number };
+  /** The weekly update as slides (decision 101): each render's session budget. Absent = off. */
+  deck?: { budget_cents: number };
   /**
    * Starting Mira when GitHub events call for it (decision 62): wakes per UTC day and
    * each wake's session budget, by trigger. Absent, or 0 a day, turns that trigger off.
@@ -162,6 +164,8 @@ export interface DeployedAgent {
 export interface DeployedConfig {
   agents: Record<string, DeployedAgent>;
   deployments: Record<string, { id: string; agent: string }>;
+  /** reports/slide_template.pptx in the Files API, uploaded by deploy:agents (decision 101). */
+  deck_template?: { file_id: string; sha256: string };
 }
 
 export const NETWORK = network as unknown as NetworkConfig;

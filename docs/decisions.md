@@ -1410,3 +1410,29 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
   would see before the owner had; and counting only card approvals, which missed most
   of what maintainers do.
 - Not yet recorded: nudges to maintainers, which the gateway doesn't audit as events.
+
+**101. The weekly update as slides in the owner's format** · RESOLVED
+
+- The owner presents the weekly update to the Tech WG and wants it in the format of his
+  recent decks. Ada's Markdown deck stays as it is, and still goes to him at once.
+- `reports/slide_template.pptx` is that format: the owner's 25 November deck with its
+  content stripped. It has one frame per slide of the update, with shapes named for what
+  they hold, placeholder text, and a note per frame on what it is for.
+- When Ada sends a `weekly-update-*.md` document, the gateway starts a session that
+  turns it into a .pptx with Anthropic's pptx skill, using the template as a style
+  reference rather than a form to fill. The renderer can add, drop or split slides, and
+  use tables or charts, so the deck fits the week's content. Its brief is
+  `reports/deck-renderer.md`.
+- The session runs on Mandla's agent, with its system prompt, tools and skills replaced
+  for that session. It has no vault, no custom tools, and only sandbox tools; the shared
+  memory store is mounted read-only (for the brief), with the template as a read-only
+  file. It cannot reach anything outside its sandbox, and Ada still has no code tools.
+- When the session stops, the gateway takes the .pptx from the session's outputs, checks
+  that it is a zip file under Discord's size limit, and DMs it to the owner. If there is
+  no usable file, he gets a one-line note saying why, and the Markdown is the deck.
+- Budget: `budgets.deck_budget_usd` per render (USD 1.50, about four a month); 0 turns
+  it off. Model: Mandla's `deck` task in `config/models.yaml`. `deploy:agents` uploads
+  the template to the Files API when it changes.
+- Not chosen: a gateway that fills the template's slots in code, which was fixed to a
+  set layout and needed a deck format of its own; and writing to the org's Google Drive,
+  which needs a credential for a shared account.

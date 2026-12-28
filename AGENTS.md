@@ -89,11 +89,11 @@ Matt writes British English. Keep messages plain and short.
 | `config/people.ids.yaml` | Discord and Telegram ids by name; git-ignored, loaded into the `PEOPLE_IDS` secret |
 | `config/discord.yaml` | Channel ids the bot posts to |
 | `context/accord.md` | Shared read-only context, written to the shared memory store |
-| `reports/` | Ada's weekly update: instructions and an example deck (decision 79), written to the shared memory store at deploy |
+| `reports/` | Ada's weekly update: instructions and an example deck (decision 79), written to the shared memory store at deploy; the slide template and the renderer's brief (decision 101) |
 | `skills/pr-review/` | Mira's review method (decision 69), written to the shared memory store at deploy; `NOTICE.md` credits its sources |
 | `scripts/compile.ts` | Validates config and writes `gateway/src/generated/network.json` |
 | `scripts/deploy.ts` | Creates or updates agents, vaults, memory stores and deployments; writes `deployed.json` |
-| `gateway/src/` | The Worker: `index.ts` routes, `tools.ts` custom tools (defined in `toolDefs.ts`, input checked by `schema.ts`), `actions.ts` one spec per action kind (check, card, run), `executors.ts` dispatch, `review.ts` PR facts, risk and merge checks, `workflows.ts` workflow safety, `risk.ts` risk levels, `agents.ts` sessions and cards, `sessions.ts` event processing and housekeeping, `followUp.ts` waking Ada about blocked tasks and failed decisions, `githubEvents.ts` GitHub events (lapsing decisions, merge card refreshes, Mira's wakes, Felix's release announcements, the daily check), `changes.ts` the self-improvement loop's changes (proposal checks, Mandla's tasks, `submit_change`, measuring), `schedules.ts` and `cron.ts` the schedules the gateway runs itself (decision 67), `community.ts` the PR history and Vera's community metrics (decision 76), `autoApprove.ts` approving maintainers' low-risk PRs (decision 87), `load.ts` Vera's report of the load the network takes off maintainers (decision 100) |
+| `gateway/src/` | The Worker: `index.ts` routes, `tools.ts` custom tools (defined in `toolDefs.ts`, input checked by `schema.ts`), `actions.ts` one spec per action kind (check, card, run), `executors.ts` dispatch, `review.ts` PR facts, risk and merge checks, `workflows.ts` workflow safety, `risk.ts` risk levels, `agents.ts` sessions and cards, `sessions.ts` event processing and housekeeping, `followUp.ts` waking Ada about blocked tasks and failed decisions, `githubEvents.ts` GitHub events (lapsing decisions, merge card refreshes, Mira's wakes, Felix's release announcements, the daily check), `changes.ts` the self-improvement loop's changes (proposal checks, Mandla's tasks, `submit_change`, measuring), `schedules.ts` and `cron.ts` the schedules the gateway runs itself (decision 67), `community.ts` the PR history and Vera's community metrics (decision 76), `autoApprove.ts` approving maintainers' low-risk PRs (decision 87), `load.ts` Vera's report of the load the network takes off maintainers (decision 100), `deck.ts` the weekly update as slides (decision 101) |
 | `gateway/test/` | vitest suite with an in-memory D1 and fakes for every external API |
 
 ## Commands
@@ -116,7 +116,8 @@ Merging to `main` deploys automatically: the `deploy` workflow works out what ch
 once Matt approves the run, does the steps below in order (decision 49). Run them by hand
 only for a fork without the workflow, or when a run fails.
 
-- **Changed an agent spec, `_protocol.md`, a skill, `reports/`, models or schedules?** Run `deploy:agents`.
+- **Changed an agent spec, `_protocol.md`, a skill, `reports/` (including the slide template), models or schedules?** Run `deploy:agents`,
+  then `gateway:deploy` if `deployed.json` changed.
 - **Changed gateway code, `permissions.yaml` or `review.yaml`?** Run `gateway:deploy`. Do both when in doubt.
 - **Added a migration?** Run `cd gateway && npm run migrate` before `gateway:deploy`.
 - **Maintainers changed in the TSC registry?** Run `maintainers:pull`, then `compile`, and open a PR;
@@ -195,6 +196,12 @@ only for a fork without the workflow, or when a run fails.
   - release drafts (decision 88): the App's release calls (`tagExists`,
     `draftReleases`, and `release` with `draft: true`), which need Contents: write,
     and Felix reading releases and commits through the GitHub MCP server;
+  - the weekly update as slides (decision 101): a session override with `system`,
+    `tools` and `skills` (`agent_with_overrides` in `managed.ts`), the `pptx` Anthropic
+    skill id, a `file` resource mounted under `/mnt/session/uploads/`, listing a session's
+    outputs with `GET /v1/files?scope_id=` and the list's field names, and uploading the
+    template (`uploadFile`). Outputs can take a few seconds to be listed after the session
+    goes idle; the gateway looks four times over six seconds (`OUTPUT_WAIT` in `deck.ts`);
   - release announcements (decision 97): the `release` webhook's `published` payload
     (`normalise` in `githubEvents.ts`) and `releaseByTag` in `github.ts`. The App must
     be subscribed to Release events.

@@ -319,7 +319,9 @@ export function fakeGitHub(pr: Partial<FakePr> = {}) {
 
 export interface Fakes {
   sent: { chatId: number; text: string; opts?: unknown }[];
-  documents: { user: string; filename: string; file: string; content: string }[];
+  documents: { user: string; filename: string; file: string | Uint8Array; content: string; type?: string }[];
+  /** Files each session wrote to /mnt/session/outputs/, with their bytes (decision 101). */
+  files: Record<string, { id: string; filename: string; size_bytes?: number; bytes: Uint8Array }[]>;
   discord: string[];
   ops: { text: string; ids: string[] }[];
   dms: { user: string; content: string; buttons?: unknown[]; embeds?: { title?: string; description: string }[] }[];
@@ -331,15 +333,15 @@ export interface Fakes {
 }
 
 export function makeTestCtx(overrides: Partial<Ctx> = {}): { ctx: Ctx; fakes: Fakes } {
-  const fakes: Fakes = { sent: [], documents: [], discord: [], ops: [], dms: [], dcEdits: [], originals: [], calls: [], events: {}, sessions: {} };
+  const fakes: Fakes = { sent: [], documents: [], discord: [], ops: [], dms: [], dcEdits: [], originals: [], calls: [], events: {}, sessions: {}, files: {} };
   let dmId = 0;
   const dc = {
     dm: async (user: string, p: { content: string; buttons?: unknown[]; embeds?: any[] }) => {
       fakes.dms.push({ user, ...p });
       return { channelId: `dm-${user}`, messageId: `m${++dmId}` };
     },
-    dmFile: async (user: string, filename: string, file: string, content: string) => {
-      fakes.documents.push({ user, filename, file, content });
+    dmFile: async (user: string, filename: string, file: string | Uint8Array, content: string, type?: string) => {
+      fakes.documents.push({ user, filename, file, content, ...(type ? { type } : {}) });
       return { channelId: `dm-${user}`, messageId: `m${++dmId}` };
     },
     edit: async (channelId: string, messageId: string, p: { content: string; buttons?: unknown[] }) => {
@@ -393,6 +395,12 @@ export function makeTestCtx(overrides: Partial<Ctx> = {}): { ctx: Ctx; fakes: Fa
     unpauseDeployment: record("unpauseDeployment"),
     archiveVault: record("archiveVault"),
     retrieveAgent: record("retrieveAgent"),
+    listSessionFiles: async (id: string) => (fakes.files[id] ?? []).map(({ bytes: _, ...f }) => f),
+    downloadFile: async (id: string) => {
+      const f = Object.values(fakes.files).flat().find((x) => x.id === id);
+      if (!f) throw new Error(`no file ${id}`);
+      return f.bytes;
+    },
   } as unknown as ManagedClient;
 
   const env = { OWNER_TELEGRAM_ID: "42", TSC_TELEGRAM_IDS: "77" } as Env;

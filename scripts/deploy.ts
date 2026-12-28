@@ -9,6 +9,7 @@
 // Only agents whose phase <= network.current_phase are created or updated.
 // Idempotent: existing resources are updated in place (agents get a new version).
 
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DeployedConfig } from "../gateway/src/config";
@@ -28,7 +29,11 @@ const RUBRIC_PATH = "/reference/rubric.md";
 const WEEKLY_UPDATE_FILES: [string, string][] = [
   ["/reference/weekly-update.md", "reports/weekly-update.md"],
   ["/reference/weekly-update-example.md", "reports/weekly-update-example.md"],
+  // The brief for the session that turns the deck into slides (decision 101).
+  ["/reference/deck-renderer.md", "reports/deck-renderer.md"],
 ];
+/** The weekly deck's style reference, uploaded to the Files API (decision 101). */
+const DECK_TEMPLATE = "reports/slide_template.pptx";
 /** Where skills/pr-review/SKILL.md goes in the shared memory store; Mira's spec and the review check's brief name the mounted path. */
 const PR_REVIEW_SKILL_PATH = "/reference/skills/pr-review.md";
 
@@ -164,6 +169,21 @@ async function ensureEnvironment(open: boolean) {
     const env = await step("create open environment", body, () => client.createEnvironment(body));
     if (env) state.open_environment_id = env.id;
   }
+}
+
+/**
+ * Uploads the deck template when it is new or has changed, so rendering sessions mount
+ * the current one (decision 101). The old upload is left in place: a render already
+ * running may still be reading it.
+ */
+async function ensureDeckTemplate() {
+  const data = readFileSync(join(ROOT, DECK_TEMPLATE));
+  const sha256 = createHash("sha256").update(data).digest("hex");
+  if (state.deck_template?.sha256 === sha256) return;
+  const f = await step(`upload ${DECK_TEMPLATE}`, { bytes: data.length, sha256 }, () =>
+    client.uploadFile(new Uint8Array(data), "slide_template.pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+  );
+  if (f) state.deck_template = { file_id: f.id, sha256 };
 }
 
 /** context/accord.md with the repos in scope filled in from config/network.yaml. */
@@ -344,6 +364,7 @@ async function main() {
   await ensureSharedMemory();
   for (const a of agents) await ensureAgent(a);
   linkPeerStores(agents);
+  await ensureDeckTemplate();
   // A schedule with a task runs in the gateway (decision 67). Archive its old deployment
   // first, so it never runs twice; archiving is terminal, and the gateway takes over.
   for (const s of cfg.schedules.schedules.filter((s) => s.task)) {

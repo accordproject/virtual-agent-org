@@ -72,4 +72,7 @@ project but not the network's internals.
    (`weekly-update-2026-11-18.md`). The gateway DMs it to Matt on Discord as a file. No
    `text`: he wants the deck in Discord, not a second copy on Telegram. If the gateway
    says Discord isn't set up, send the summary slide as `text` instead and say the deck
-   couldn't be sent.
+   couldn't be sent. The gateway also has the deck made into slides in Matt's format and
+   sends him the .pptx when it's ready (decision 101): you don't need to do anything for
+   that, but keep each slide's heading the same as the slide names in step 3, so the
+   slides match their frames.

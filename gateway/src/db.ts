@@ -211,7 +211,7 @@ export type StartedBy = "owner" | "schedule" | "unknown" | `member:${string}`;
 export interface SessionRow {
   id: string;
   agent: string;
-  origin: "telegram" | "discord" | "task" | "deployment" | "follow_up" | "github";
+  origin: "telegram" | "discord" | "task" | "deployment" | "follow_up" | "github" | "deck";
   chat_id: number | null;
   discord_user: string | null;
   task_id: string | null;

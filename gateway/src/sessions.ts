@@ -5,6 +5,7 @@
 import { defaultModel, postDecision, replyToOrigin } from "./agents";
 import { agentByManagedId } from "./config";
 import { cap, outOfSubrequests, type Ctx } from "./context";
+import { finishDeck } from "./deck";
 import { wakeAda } from "./followUp";
 import { noteAuthFailure } from "./health";
 import { mcpGithubWrite, recordGithubWrite, writeReason } from "./githubWrites";
@@ -135,6 +136,8 @@ export async function processSession(ctx: Ctx, sessionId: string, clock: () => n
   const recent = !row?.created_at || Date.parse(`${row.created_at.replace(" ", "T")}Z`) > Date.now() - RETENTION.staleSessionDays * 86_400_000;
   if (status === "idle:requires_action" && recent && !deferred) await answerStranded(ctx, agent, sessionId, events, waitingOn(events), through);
   await ctx.db.updateSession(sessionId, status, costCents(session), sessionTokens(session));
+  // A render of the weekly deck (decision 101): send Matt the slides once it stops.
+  if (row?.origin === "deck") await finishDeck(ctx, sessionId, status);
 
   if (row?.task_id) {
     if (status === "idle:end_turn") await finishTask(ctx, row.task_id, sessionId, "finished");

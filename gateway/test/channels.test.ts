@@ -81,6 +81,21 @@ describe("fetch binding (Workers rejects fetch called with another `this`)", () 
     expect(file.name).toBe("weekly-update-2026-w46.md");
     expect(await file.text()).toBe("# Deck");
   });
+
+  it("DMs a binary file with its content type: the weekly deck's slides (decision 101)", async () => {
+    const { DiscordBot } = await import("../src/discordBot");
+    const calls: { url: string; init: any }[] = [];
+    const fetchImpl = (async (url: string, init: any) => {
+      calls.push({ url, init });
+      return new Response(JSON.stringify({ id: url.endsWith("/users/@me/channels") ? "dm1" : "m9" }));
+    }) as unknown as typeof fetch;
+    const bytes = new Uint8Array([0x50, 0x4b, 3, 4, 255]);
+    const type = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+    await new DiscordBot("tok", "app", fetchImpl).dmFile("111", "weekly-update-2026-12-23.pptx", bytes, "Ada: slides", type);
+    const file = (calls[1].init.body as FormData).get("files[0]") as File;
+    expect(file.type).toBe(type);
+    expect(new Uint8Array(await file.arrayBuffer())).toEqual(bytes);
+  });
 });
 
 describe("discord announcements", () => {

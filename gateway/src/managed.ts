@@ -43,6 +43,13 @@ export interface Session {
   metadata?: Record<string, string>;
 }
 
+export interface SessionFile {
+  id: string;
+  filename: string;
+  mime_type?: string;
+  size_bytes?: number;
+}
+
 export class ManagedAgentsError extends Error {
   constructor(public status: number, public body: string, path: string) {
     super(`Managed Agents ${status} on ${path}: ${body.slice(0, 300)}`);
@@ -83,16 +90,27 @@ export class ManagedClient {
      * seen live. Scheduled deployments refuse this form (decision 67).
      */
     model?: ModelChoice;
+    /**
+     * Replaces the agent's system prompt, tools or skills for this session only, as the
+     * deck renderer does (decision 101). Documented on "Start a session"; not yet seen live.
+     */
+    overrides?: { system?: string; tools?: unknown[]; skills?: { type: "anthropic" | "custom"; skill_id: string; version?: string }[] };
+    /** Files from the Files API, mounted read-only under /mnt/session/uploads/. */
+    files?: { fileId: string; mountPath: string }[];
   }): Promise<Session> {
+    const override = p.model || p.overrides;
     return this.req("POST", "/sessions", {
-      agent: p.model ? { type: "agent_with_overrides", id: p.agentId, model: p.model } : p.agentId,
+      agent: override ? { type: "agent_with_overrides", id: p.agentId, ...(p.model ? { model: p.model } : {}), ...(p.overrides ?? {}) } : p.agentId,
       environment_id: p.environmentId,
       vault_ids: p.vaultIds ?? [],
-      resources: (p.memoryStoreIds ?? []).map((m) => ({
-        type: "memory_store",
-        memory_store_id: m.id,
-        access: m.access,
-      })),
+      resources: [
+        ...(p.memoryStoreIds ?? []).map((m) => ({
+          type: "memory_store",
+          memory_store_id: m.id,
+          access: m.access,
+        })),
+        ...(p.files ?? []).map((f) => ({ type: "file", file_id: f.fileId, mount_path: f.mountPath })),
+      ],
       initial_events: p.text ? [userMessage(p.text)] : [],
       ...(p.budgetCents
         ? { budget: { type: "limit", max_list_cost: { amount: String(p.budgetCents), currency: "USD" } } }
@@ -150,6 +168,41 @@ export class ManagedClient {
 
   interrupt(id: string) {
     return this.sendEvents(id, [{ type: "user.interrupt" }]);
+  }
+
+  // ---- Files ----------------------------------------------------------------
+  // The Files API is out of beta; listing a session's outputs (`scope_id`) still needs the
+  // Managed Agents beta header (decision 101).
+
+  /** Files a session wrote to /mnt/session/outputs/. VERIFY the list's field names live. */
+  async listSessionFiles(sessionId: string): Promise<SessionFile[]> {
+    const q = new URLSearchParams({ scope_id: sessionId, limit: "100" });
+    const r = await this.req<{ data?: SessionFile[] }>("GET", `/files?${q}`);
+    return r.data ?? [];
+  }
+
+  /** A file's bytes. */
+  async downloadFile(id: string): Promise<Uint8Array> {
+    const path = `/files/${id}/content`;
+    const res = await this.fetchImpl(`${BASE}${path}`, {
+      headers: { "x-api-key": this.apiKey, "anthropic-version": "2023-06-01" },
+    });
+    if (!res.ok) throw new ManagedAgentsError(res.status, await res.text(), path);
+    return new Uint8Array(await res.arrayBuffer());
+  }
+
+  /** Uploads a file (scripts/deploy.ts: the deck template). */
+  async uploadFile(data: Uint8Array, filename: string, type: string): Promise<{ id: string }> {
+    const form = new FormData();
+    form.append("file", new Blob([data], { type }), filename);
+    const res = await this.fetchImpl(`${BASE}/files`, {
+      method: "POST",
+      headers: { "x-api-key": this.apiKey, "anthropic-version": "2023-06-01" },
+      body: form,
+    });
+    const text = await res.text();
+    if (!res.ok) throw new ManagedAgentsError(res.status, text, "/files");
+    return JSON.parse(text) as { id: string };
   }
 
   // ---- Deployments --------------------------------------------------------

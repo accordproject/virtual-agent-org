@@ -211,6 +211,8 @@ export function validate(cfg = loadAll()): string[] {
   if (wakes !== undefined && !(Number.isInteger(wakes) && wakes >= 0 && wakes <= 50)) errs.push("network.yaml: budgets.follow_up_daily_wakes must be a whole number from 0 to 50");
   const wakeUsd = network.budgets.follow_up_budget_usd;
   if (wakeUsd !== undefined && !(typeof wakeUsd === "number" && wakeUsd > 0 && wakeUsd <= 3)) errs.push("network.yaml: budgets.follow_up_budget_usd must be more than 0 and at most 3");
+  const deckUsd = network.budgets.deck_budget_usd;
+  if (deckUsd !== undefined && !(typeof deckUsd === "number" && deckUsd >= 0 && deckUsd <= 5)) errs.push("network.yaml: budgets.deck_budget_usd must be from 0 to 5");
   for (const [trigger, w] of Object.entries(network.budgets.github_wakes ?? {})) {
     if (!(GITHUB_WAKES as readonly string[]).includes(trigger)) errs.push(`network.yaml: budgets.github_wakes.${trigger}: unknown trigger; use ${GITHUB_WAKES.join(", ")}`);
     else if (!(Number.isInteger(w?.daily) && w.daily >= 0 && w.daily <= 50)) errs.push(`network.yaml: budgets.github_wakes.${trigger}.daily must be a whole number from 0 to 50`);
@@ -436,6 +438,8 @@ export function compile(cfg = loadAll()) {
       daily_wakes: network.budgets.follow_up_daily_wakes ?? 5,
       budget_cents: Math.round((network.budgets.follow_up_budget_usd ?? 0.5) * 100),
     },
+    // The weekly deck as slides (decision 101): absent or 0 = off.
+    ...(network.budgets.deck_budget_usd ? { deck: { budget_cents: Math.round(network.budgets.deck_budget_usd * 100) } } : {}),
     ...triageChecks(cfg),
     gateway_schedules: gatewaySchedules(cfg),
     github_wakes: Object.fromEntries(

@@ -10,7 +10,7 @@ tiers:
 # effort is how hard the model thinks: low | medium | high | xhigh | max. Left out, a
 # session runs at its model's own default (Opus 5.5 and Haiku 5.5: medium; Sonnet 5.5: high).
 # A task is used by naming it: `task:` on a schedule in schedules.yaml, or by the gateway
-# for its own sessions (Mira's review, check and triage; Mandla's large_change; Felix's announce).
+# for its own sessions (Mira's review, check and triage; Mandla's large_change and deck; Felix's announce).
 # Ada's weekly evaluation proposes changes here as PRs (one per agent per week, max).
 agents:
   ada:
@@ -39,6 +39,7 @@ agents:
     effort: high                               # code changes respond to effort
     tasks:
       large_change: { tier: deep, effort: high }   # tool, permission and owner-only changes
+      deck: { tier: standard, effort: medium }     # the weekly update as slides, in sessions the gateway starts (decision 101)
   rosa:
     default: standard
     effort: medium

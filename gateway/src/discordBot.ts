@@ -89,15 +89,18 @@ export class DiscordBot {
     return { channelId, messageId };
   }
 
-  /** DMs a text file as an attachment, with a short message and no mentions. Returns where it landed. */
-  async dmFile(userId: string, filename: string, file: string, content: string): Promise<{ channelId: string; messageId: string }> {
+  /**
+   * DMs a file as an attachment, with a short message and no mentions: Markdown as text, or
+   * bytes with their content type (the weekly deck's .pptx, decision 101). Returns where it landed.
+   */
+  async dmFile(userId: string, filename: string, file: string | Uint8Array, content: string, type = "text/markdown"): Promise<{ channelId: string; messageId: string }> {
     const channelId = await this.dmChannel(userId);
     const form = new FormData();
     form.append(
       "payload_json",
       JSON.stringify({ content: content.slice(0, LIMIT), attachments: [{ id: 0, filename }], allowed_mentions: { parse: [] } }),
     );
-    form.append("files[0]", new Blob([file], { type: "text/markdown" }), filename);
+    form.append("files[0]", new Blob([file], { type }), filename);
     // Multipart, so no JSON content-type: fetch sets the boundary itself.
     const res = await this.fetchImpl(`${API}/channels/${channelId}/messages`, {
       method: "POST",

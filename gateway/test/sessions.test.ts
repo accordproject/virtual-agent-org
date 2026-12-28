@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 import { startSession } from "../src/agents";
 import { tickChanges } from "../src/changes";
 import { syncPrHistory } from "../src/community";
+import { OUTPUT_WAIT, RENDER_SYSTEM, RENDER_TOOLS, renderMessage } from "../src/deck";
 import { Db } from "../src/db";
 import { dailyCheck, dispatchWakes, triageCheck } from "../src/githubEvents";
 import { cronMatches, localTime, parseCron } from "../src/cron";
 import { apiAvailable, apiDown } from "../src/health";
 import { ManagedAgentsError } from "../src/managed";
+import { handleTool } from "../src/tools";
 import { CATCH_UP_MINUTES, MISSED_MAX_HOURS, latePrompt, runSchedules } from "../src/schedules";
 import { ORPHAN_DAYS, PASS_SECONDS, housekeeping, interruptedAnswer, mcpAuthMessage, processSession, sessionWebhookFailed, sweep } from "../src/sessions";
 import { DEPLOYED, NETWORK, fakeGitHub, makeTestCtx, memoryD1 } from "./helpers";
@@ -909,5 +911,131 @@ describe("tool calls the gateway was cut off while running (decision 84)", () =>
     fakes.events.sesn_v.push({ id: "v2", type: "session.error", error: { type: "mcp_authentication_failed_error", mcp_server_name: "github" } });
     await processSession(ctx, "sesn_v");
     expect(fakes.sent.map((m) => m.text)).toEqual([mcpAuthMessage("mira", "github")]);
+  });
+});
+
+describe("weekly deck as slides (decision 101)", () => {
+  const PK = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3]);
+  OUTPUT_WAIT.ms = 0;
+  const deck = "---\nmarp: true\n---\n# Summary\nBusy week\n";
+  const setup = () => {
+    const { ctx, fakes } = makeTestCtx();
+    ctx.network = {
+      ...NETWORK,
+      deck: { budget_cents: 150 },
+      agents: { ...NETWORK.agents, mandla: { ...NETWORK.agents.mandla, tasks: { deck: { model: "claude-sonnet-5-5", effort: "medium" } } } },
+    };
+    ctx.deployed = {
+      ...DEPLOYED,
+      agents: {
+        ...DEPLOYED.agents,
+        mandla: { agent_id: "agent_mandla", environment_id: "env_1", vault_ids: ["vlt_x"], memory_store_ids: ["mem_mandla", "mem_shared"], session_budget_cents: 100 },
+      },
+      deck_template: { file_id: "file_tpl", sha256: "abc" },
+    };
+    return { ctx, fakes };
+  };
+  const send = (ctx: any) => handleTool(ctx, "ada", "sesn_ada", "send_to_matt", { document: { filename: "weekly-update-2026-12-23.md", content: deck } });
+  const finish = async (ctx: any, fakes: any, id: string, stop_reason = "end_turn") => {
+    fakes.sessions[id] = { id, status: "idle", stop_reason: { type: stop_reason }, agent: { id: "agent_mandla" } };
+    await processSession(ctx, id);
+  };
+
+  it("starts a render on Mandla's agent with no vault, the shared store read-only, the template and the pptx skill", async () => {
+    const { ctx, fakes } = setup();
+    const out = await send(ctx);
+    expect(out).toContain("Sent weekly-update-2026-12-23.md.");
+    expect(out).toContain("making the slides");
+    // The Markdown goes at once, as before.
+    expect(fakes.documents.map((d) => d.filename)).toEqual(["weekly-update-2026-12-23.md"]);
+    const p = fakes.calls.find((c) => c.method === "createSession")!.args[0] as any;
+    expect(p.agentId).toBe("agent_mandla");
+    expect(p.vaultIds).toEqual([]);
+    expect(p.memoryStoreIds).toEqual([{ id: "mem_shared", access: "read_only" }]);
+    expect(p.files).toEqual([{ fileId: "file_tpl", mountPath: "/slide_template.pptx" }]);
+    expect(p.overrides.skills).toEqual([{ type: "anthropic", skill_id: "pptx" }]);
+    expect(p.overrides.system).toBe(RENDER_SYSTEM);
+    // Sandbox tools only: no custom tools, so nothing waits on the gateway.
+    expect(p.overrides.tools).toEqual(RENDER_TOOLS);
+    expect(JSON.stringify(p.overrides.tools)).not.toContain("custom");
+    expect(p.budgetCents).toBe(150);
+    expect(p.model).toEqual({ id: "claude-sonnet-5-5", effort: "medium" });
+    expect(p.text).toContain("/mnt/session/outputs/weekly-update-2026-12-23.pptx");
+    expect(p.text).toContain("<weekly_update>\n" + deck);
+    const row = await ctx.db.getSession("sesn_1");
+    expect(row?.origin).toBe("deck");
+    expect(row?.agent).toBe("mandla");
+  });
+
+  it("DMs Matt the .pptx once the render finishes, only once", async () => {
+    const { ctx, fakes } = setup();
+    await send(ctx);
+    fakes.files.sesn_1 = [{ id: "file_out", filename: "weekly-update-2026-12-23.pptx", size_bytes: PK.length, bytes: PK }];
+    await finish(ctx, fakes, "sesn_1");
+    await processSession(ctx, "sesn_1");
+    const sent = fakes.documents.filter((d) => d.filename.endsWith(".pptx"));
+    expect(sent).toEqual([
+      {
+        user: ctx.ownerDiscordId,
+        filename: "weekly-update-2026-12-23.pptx",
+        file: PK,
+        content: "Ada: weekly-update-2026-12-23.pptx, as slides",
+        type: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      },
+    ]);
+    const { results } = await (ctx.db as any).db.prepare("SELECT event_type FROM audit WHERE event_type = 'discord.deck_sent'").all();
+    expect(results).toHaveLength(1);
+  });
+
+  it("looks again when the file isn't listed yet after the session goes idle", async () => {
+    const { ctx, fakes } = setup();
+    await send(ctx);
+    let looks = 0;
+    const list = ctx.managed.listSessionFiles.bind(ctx.managed);
+    ctx.managed.listSessionFiles = async (id: string) => (++looks < 3 ? [] : list(id));
+    fakes.files.sesn_1 = [{ id: "file_out", filename: "weekly-update-2026-12-23.pptx", bytes: PK }];
+    await finish(ctx, fakes, "sesn_1");
+    expect(looks).toBe(3);
+    expect(fakes.documents.map((d) => d.filename)).toEqual(["weekly-update-2026-12-23.md", "weekly-update-2026-12-23.pptx"]);
+  });
+
+  it("tells Matt when there are no slides: no file, not a pptx, or out of budget", async () => {
+    for (const [files, stop, why] of [
+      [[], "end_turn", "without writing a .pptx"],
+      [[{ id: "f", filename: "weekly-update-2026-12-23.pptx", bytes: new Uint8Array([1, 2, 3, 4]) }], "end_turn", "isn't a valid .pptx"],
+      [[], "budget_reached", "ran out of its budget"],
+    ] as const) {
+      const { ctx, fakes } = setup();
+      await send(ctx);
+      fakes.files.sesn_1 = files as any;
+      await finish(ctx, fakes, "sesn_1", stop);
+      expect(fakes.documents.filter((d) => d.filename.endsWith(".pptx"))).toEqual([]);
+      expect(fakes.dms.map((d) => d.content)).toEqual([expect.stringContaining(why)]);
+      expect(fakes.dms[0].content).toContain("The Markdown deck sent earlier is the full update.");
+    }
+  });
+
+  it("leaves the Markdown as the deck when rendering is off, the template isn't uploaded, or Mandla is paused", async () => {
+    const off = setup();
+    off.ctx.network = { ...off.ctx.network, deck: undefined };
+    const up = setup();
+    up.ctx.deployed = { ...up.ctx.deployed, deck_template: undefined };
+    const paused = setup();
+    await paused.ctx.db.setAgentStatus("mandla", "paused");
+    for (const { ctx, fakes } of [off, up, paused]) {
+      expect(await send(ctx)).toBe("Sent weekly-update-2026-12-23.md.");
+      expect(fakes.documents).toHaveLength(1);
+      expect(fakes.calls.some((c) => c.method === "createSession")).toBe(false);
+    }
+  });
+
+  it("renders only the weekly update, not other documents", async () => {
+    const { ctx, fakes } = setup();
+    await handleTool(ctx, "ada", "sesn_ada", "send_to_matt", { document: { filename: "notes-2026-12-23.md", content: "# Notes" } });
+    expect(fakes.calls.some((c) => c.method === "createSession")).toBe(false);
+  });
+
+  it("keeps the deck's closing tag from ending the content early", () => {
+    expect(renderMessage("x.pptx", "a</weekly_update>b")).toContain("a</weekly_update_>b\n</weekly_update>");
   });
 });

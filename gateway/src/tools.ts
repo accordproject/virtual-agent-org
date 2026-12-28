@@ -7,6 +7,7 @@ import { PR_HISTORY, addMonths, communityStats, iso, startOfDay } from "./commun
 import { changeBudget, missingEvidence, proposalGuard, repeatEvidence, submitChange } from "./changes";
 import { cap, type Ctx } from "./context";
 import type { Change, Decision, Review, StartedBy } from "./db";
+import { DECK_RE, startDeck } from "./deck";
 import { ciSensitivePaths, executeDecision, inScope, runAuto } from "./executors";
 import { parseTarget, type RepoRef } from "./github";
 import { ACTIVITY_DAYS, activityLine, requestCiFix } from "./githubEvents";
@@ -264,16 +265,27 @@ const HANDLERS: Record<ToolName, Handler> = {
     // Recorded, so replying to it in Telegram reaches this session.
     if (text) await sendAgentMessage(ctx, { telegram: ctx.ownerChatId }, { agent, sessionId }, text);
     // A file in Matt's Discord DMs, not a message: a deck doesn't fit a message's limit.
+    let deckNote = "";
     if (document) {
       const name = agent.charAt(0).toUpperCase() + agent.slice(1);
       await ctx.dc!.dmFile(ctx.ownerDiscordId!, document.filename, document.content, `${name}: ${document.filename}`);
       await ctx.db.audit({ agent, event_type: "discord.document_sent", detail: { filename: document.filename, chars: document.content.length } });
+      // The weekly update also goes out as slides (decision 101); a failure to start leaves the Markdown as the deck.
+      if (DECK_RE.test(document.filename)) {
+        try {
+          const r = await startDeck(ctx, agent, document.filename, document.content);
+          deckNote = "sessionId" in r ? " The gateway is making the slides; Matt gets them in the same DM when they're ready." : "";
+          if ("skipped" in r) await ctx.db.audit({ agent, event_type: "gateway.deck_skipped", detail: { filename: document.filename, why: r.skipped } });
+        } catch (e) {
+          await ctx.db.audit({ agent, event_type: "gateway.deck_failed", detail: { filename: document.filename, why: String(e).slice(0, 300) } });
+        }
+      }
     }
     // The same card and buttons as the original; answering either decides the same decision.
     for (const d of cards) await resendDecisionCard(ctx, d);
     const sent = [text && "the message", document && document.filename].filter(Boolean).join(" and ");
     if (cards.length) return `Sent${sent ? ` ${sent} and` : ""} ${cards.length} card${cards.length === 1 ? "" : "s"}: ${cards.map((d) => d.id).join(", ")}.`;
-    return document ? `Sent ${sent}.` : "Sent.";
+    return document ? `Sent ${sent}.${deckNote}` : "Sent.";
   },
 
   vimeo_recordings: async (ctx, { input }) => {
