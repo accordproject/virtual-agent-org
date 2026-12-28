@@ -402,10 +402,21 @@ export class GitHub {
     }
   }
 
-  /** The repo's draft releases (drafts are among the 30 newest releases). */
-  async draftReleases(r: RepoRef): Promise<{ tag_name: string; html_url: string }[]> {
-    const all = await this.call<{ tag_name: string; html_url: string; draft: boolean }[]>("GET", `/repos/${r.owner}/${r.repo}/releases?per_page=30`);
-    return all.filter((x) => x.draft).map(({ tag_name, html_url }) => ({ tag_name, html_url }));
+  /** The repo's draft releases, newest first (drafts are among the 30 newest releases), with who made each. */
+  async draftReleases(r: RepoRef): Promise<DraftRelease[]> {
+    const all = await this.call<{ id: number; tag_name: string; html_url: string; draft: boolean; author?: { login: string } | null }[]>("GET", `/repos/${r.owner}/${r.repo}/releases?per_page=30`);
+    return all.filter((x) => x.draft).map(({ id, tag_name, html_url, author }) => ({ id, tag_name, html_url, author: author?.login ?? null }));
+  }
+
+  /** Rewrites a draft release in place; it stays a draft (decision 99). */
+  updateDraftRelease(r: RepoRef, id: number, p: { tag: string; name?: string; body: string; target: string }) {
+    return this.call<{ html_url: string }>("PATCH", `/repos/${r.owner}/${r.repo}/releases/${id}`, {
+      tag_name: p.tag,
+      name: p.name ?? p.tag,
+      body: p.body,
+      target_commitish: p.target,
+      draft: true,
+    });
   }
 
   /** A release by its tag, or null if there is none. GitHub answers 404 for a draft or a missing tag. */
@@ -428,6 +439,14 @@ export class GitHub {
       draft: p.draft ?? false,
     });
   }
+}
+
+export interface DraftRelease {
+  id: number;
+  tag_name: string;
+  html_url: string;
+  /** The login that made it, or null if GitHub doesn't say. */
+  author: string | null;
 }
 
 export interface PrDetail {

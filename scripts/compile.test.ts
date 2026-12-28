@@ -191,6 +191,14 @@ test("validate takes date-versioned repos only from the repos in scope (decision
   assert.deepEqual(compile(cfg).date_versioned, ["accordproject/template-playground"]);
 });
 
+test("validate takes the App's bot login (decision 99)", () => {
+  const cfg = loadAll();
+  const withLogin = (app_login: unknown) => validate({ ...cfg, network: { ...cfg.network, github: { ...cfg.network.github, app_login } } } as typeof cfg);
+  assert.deepEqual(withLogin("my-app[bot]"), validate(cfg));
+  assert.ok(withLogin("my-app").includes('github.app_login must be the App\'s bot login, such as "my-app[bot]"'));
+  assert.equal(compile(cfg).app_login, "mira-accord-project[bot]");
+});
+
 test("validate lets only ada request spec.change", () => {
   const cfg = loadAll();
   const mira = cfg.permissions.agents.mira;

@@ -1359,3 +1359,23 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
   `CLAUDE.md` to `AGENTS.md`.
 - Not chosen: an alert when a PR merges with a blocking finding still open, or posting
   blocking reviews as "request changes". Maintainers keep merging as they judge.
+
+**99. Felix updates his waiting draft release instead of being blocked by it** · RESOLVED (amends 88)
+
+- Under decision 88 the gateway refused a new release draft while any draft was
+  waiting. When maintainers hadn't yet published last week's draft, the next week's
+  release, with more changes, couldn't be proposed at all.
+- Now, when the waiting draft is one the gateway made, Felix's next proposal for that
+  repo rewrites it in place: tag, name, notes and commit. The notes already cover
+  everything since the last published release, so nothing from the old draft is lost.
+  If there are several, the newest is updated. Maintainers are pinged as before, with
+  the tag it was updated from.
+- The gateway knows its own drafts by their author, the App's bot login, set in
+  `github.app_login` in `config/network.yaml`. Without it, every waiting draft blocks,
+  as before.
+- A draft a maintainer or another tool made still blocks: it is theirs to publish or
+  delete. Every other check (the commit Felix read, a new tag, a draft only) is
+  unchanged.
+- Not chosen: updating any waiting draft, which could overwrite a maintainer's own
+  notes; deleting the old draft and making a new one, which needs a delete and changes
+  the draft's link.

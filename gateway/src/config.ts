@@ -91,6 +91,8 @@ export interface NetworkConfig {
   repos: string[];
   /** Repos released with date versions, vYYYY.MM.DD, rather than semver (decision 96); lower case. */
   date_versioned?: string[];
+  /** The gateway App's bot login: a draft release it made is updated, not a block (decision 99). */
+  app_login?: string;
   action_kinds: Record<string, ActionKind>;
   agents: Record<string, AgentConfig>;
   people?: Person[];

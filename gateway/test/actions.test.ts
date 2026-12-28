@@ -3,6 +3,7 @@ import { ACTIONS, ActionInvalid, firstResponseProblems, releaseTagProblem, valid
 import { NETWORK as COMPILED } from "../src/config";
 import type { Ctx } from "../src/context";
 import { executeDecision } from "../src/executors";
+import type { DraftRelease } from "../src/github";
 import { decisionCard, discordCard, discordCardFits } from "../src/format";
 import { handleTool } from "../src/tools";
 import { HEAD, NETWORK, makeTestCtx } from "./helpers";
@@ -347,9 +348,12 @@ describe("first response text (decision 78)", () => {
 describe("github.release_draft (decision 88)", () => {
   const MAIN = "1234567abcdef1234567abcdef1234567abcdef0";
   const NOTES = "## Fixes\n- fix(parser): handle empty input (#12)";
-  const fakeReleases = (o: { head?: string; tags?: string[]; drafts?: { tag_name: string; html_url: string }[] } = {}) => {
+  const BOT = "gateway-app[bot]";
+  const draft = (id: number, tag_name: string, author: string | null = BOT): DraftRelease => ({ id, tag_name, html_url: `https://example.test/d${id}`, author });
+  const fakeReleases = (o: { head?: string; tags?: string[]; drafts?: DraftRelease[] } = {}) => {
     const gh = {
       made: [] as { tag: string; body?: string; target?: string; draft?: boolean }[],
+      updated: [] as { id: number; tag: string; name?: string; body: string; target: string }[],
       defaultHead: async () => ({ branch: "main", sha: o.head ?? MAIN }),
       tagExists: async (_r: unknown, tag: string) => (o.tags ?? []).includes(tag),
       draftReleases: async () => o.drafts ?? [],
@@ -357,15 +361,20 @@ describe("github.release_draft (decision 88)", () => {
         gh.made.push(p);
         return { html_url: `https://github.com/accordproject/concerto/releases/tag/untagged-${gh.made.length}` };
       },
+      updateDraftRelease: async (_r: unknown, id: number, p: { tag: string; name?: string; body: string; target: string }) => {
+        gh.updated.push({ id, ...p });
+        return { html_url: `https://example.test/d${id}` };
+      },
     };
     return gh;
   };
-  const felixCtx = (gh: ReturnType<typeof fakeReleases>) =>
+  const felixCtx = (gh: ReturnType<typeof fakeReleases>, app_login = BOT) =>
     makeTestCtx({
       dryRun: false,
       github: async () => gh as any,
       network: {
         ...NETWORK,
+        app_login,
         action_kinds: ALL_KINDS,
         agents: { ...NETWORK.agents, felix: { ...NETWORK.agents.felix, requestable: ["github.fix_pr", "github.release_draft"] } },
       },
@@ -447,26 +456,47 @@ describe("github.release_draft (decision 88)", () => {
     expect(d).toMatchObject({ kind: "github.release_draft", status: "executed", risk: "low" });
   });
 
-  it("refuses when the branch has moved on, the tag exists, or a draft is waiting", async () => {
-    const gh = fakeReleases({ head: "9999999aaaa", tags: ["v3.1.0"], drafts: [{ tag_name: "v3.0.9", html_url: "https://example.test/d" }] });
+  it("refuses when the branch has moved on, the tag exists, or someone else's draft is waiting", async () => {
+    const gh = fakeReleases({ head: "9999999aaaa", tags: ["v3.1.0"], drafts: [draft(7, "v3.0.9", "a-maintainer")] });
     const { ctx, fakes } = felixCtx(gh);
     const err = (await ask(ctx, { tag: "v3.1.0", body: NOTES, sha: MAIN }).then(() => new Error("drafted"), (e) => e)) as Error;
     expect(err.message).toContain("main has moved on to 9999999");
     expect(err.message).toContain("the tag v3.1.0 already exists");
-    expect(err.message).toContain("a draft release is already waiting for a maintainer (v3.0.9: https://example.test/d)");
+    expect(err.message).toContain("a draft release someone else made is waiting for a maintainer (v3.0.9: https://example.test/d7)");
     expect(gh.made).toEqual([]);
+    expect(gh.updated).toEqual([]);
     expect(fakes.ops).toEqual([]);
     expect(await ctx.db.listDecisions({})).toEqual([]);
+  });
+
+  it("updates its own waiting draft rather than refusing (decision 99)", async () => {
+    const gh = fakeReleases({ drafts: [draft(12, "v3.0.9"), draft(5, "v3.0.8")] });
+    const { ctx, fakes } = felixCtx(gh);
+    const r = await ask(ctx, { tag: "v3.1.0", name: "v3.1.0", body: NOTES, sha: MAIN });
+    expect(r).toMatch(/^D-\d+ done: Updated draft: https:\/\/example.test\/d12 \(updated from v3.0.9\); pinged /);
+    // The newest of its drafts, rewritten in place; nothing new made.
+    expect(gh.updated).toEqual([{ id: 12, tag: "v3.1.0", name: "v3.1.0", body: NOTES, target: MAIN }]);
+    expect(gh.made).toEqual([]);
+    expect(fakes.ops[0].text).toContain("Draft release v3.1.0 of accordproject/concerto (updated from v3.0.9) is ready for a maintainer");
+  });
+
+  it("still refuses when the waiting draft's maker is unknown or no App login is set", async () => {
+    for (const [drafts, login] of [[[draft(3, "v3.0.9", null)], BOT], [[draft(3, "v3.0.9")], ""]] as const) {
+      const gh = fakeReleases({ drafts: [...drafts] });
+      const { ctx } = felixCtx(gh, login);
+      await expect(ask(ctx, { tag: "v3.1.0", body: NOTES, sha: MAIN })).rejects.toThrow("a draft release someone else made is waiting");
+      expect(gh.updated).toEqual([]);
+    }
   });
 
   it("checks again when it runs, and is never published", async () => {
     const gh = fakeReleases();
     const { ctx } = felixCtx(gh);
     const d = await queued(ctx, "github.release_draft", REPO, { tag: "v3.1.0", body: NOTES, sha: MAIN });
-    gh.draftReleases = async () => [{ tag_name: "v3.1.0", html_url: "https://example.test/d" }];
+    gh.draftReleases = async () => [draft(9, "v3.1.0", "a-maintainer")];
     const r = await executeDecision(ctx, { ...d, status: "approved" });
     expect(r).toMatchObject({ ok: false });
-    expect(r.result).toContain("Not drafted: a draft release is already waiting");
+    expect(r.result).toContain("Not drafted: a draft release someone else made is waiting");
     expect(gh.made).toEqual([]);
   });
 

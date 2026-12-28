@@ -40,7 +40,7 @@ Design principles:
 | **Juno** | Marketing & Docs | Accord's work is visible and its docs current | Drafts only. Any publish: queued. | 2 |
 | **Sage** | Research | The Tech WG chair has a few well-sourced outside items worth discussing (wider brief from Phase 2) | Web search; writes briefs to its own store, which Otto reads | 1 |
 | **Kit** | Training & Security | Quality and security posture improve | Security issues and draft PRs. Advisories: queued. | 3 |
-| **Felix** | Releases & CI Fixes | Releasable changes reach a draft release each week, for the repo's maintainers to publish; a tracked PR whose CI fails and whose author can't fix it gets a small, tested fix | Its sandbox and a read-only token. Each fix: queued, and only when the gateway starts it from Mira's request (decision 63). Each release: a draft the gateway makes without a card; a maintainer publishes it on GitHub (decision 88). Each published release's announcement: queued (decision 97). | 1 |
+| **Felix** | Releases & CI Fixes | Releasable changes reach a draft release each week, for the repo's maintainers to publish; a tracked PR whose CI fails and whose author can't fix it gets a small, tested fix | Its sandbox and a read-only token. Each fix: queued, and only when the gateway starts it from Mira's request (decision 63). Each release: a draft the gateway makes without a card, or its own waiting draft brought up to date (decision 99); a maintainer publishes it on GitHub (decision 88). Each published release's announcement: queued (decision 97). | 1 |
 | **Nell** | Ecosystem & Funding | More adopters, mentors and funding | Drafts only. Every external email: queued. | 3 |
 
 Each agent's job is in `agents/<name>.md`; `agents/_protocol.md` is added to every

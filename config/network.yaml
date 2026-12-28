@@ -29,6 +29,10 @@ github:
   # nothing depends on by version (decision 96). Each must also be in repos.
   date_versioned:
     - accordproject/template-playground
+  # The gateway's GitHub App, as GitHub names its bot user. A draft release this login
+  # made is Felix's, and his next proposal for that repo updates it (decision 99).
+  # Without it, any waiting draft blocks a new one.
+  app_login: mira-accord-project[bot]
 
 telegram:
   # Numeric Telegram user IDs. Set the real values as Worker secrets, not here;
