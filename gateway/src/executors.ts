@@ -43,7 +43,7 @@ export async function executeDecision(ctx: Ctx, d: Decision, internal?: string):
 
 /** Runs an auto action kind at once, keeping a decision record and an audit entry like any other. */
 export async function runAuto(ctx: Ctx, d: Decision, why: string) {
-  await ctx.db.decide(d.id, "approved", why);
+  await ctx.db.decide(d.id, "approved", why, { by: "gateway", via: "auto" });
   const r = await executeDecision(ctx, { ...d, status: "approved" }, autoReason(d.kind))
     .then((x) => (x.manual ? { ok: false, result: `${d.kind} has no executor` } : x))
     .catch((e) => ({ ok: false, result: e instanceof Error ? e.message : String(e) }));

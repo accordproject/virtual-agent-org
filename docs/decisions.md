@@ -1379,3 +1379,34 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
 - Not chosen: updating any waiting draft, which could overwrite a maintainer's own
   notes; deleting the old draft and making a new one, which needs a delete and changes
   the draft's link.
+
+**100. A weekly report of the load the network takes off maintainers** · RESOLVED
+
+- The question is how much work the network takes off the owner and the maintainers.
+  Approvals are one part of it. The others are the work the network does itself, the
+  work it routes to the right place on GitHub, and the attention it asks for.
+- The gateway now records, with each decision, who settled it and how: on a card in
+  the network (the owner or a maintainer, decision 89), automatically, by Ada, on
+  GitHub (someone merged or closed the PR or issue first, named by their GitHub
+  login), or lapsed with nobody deciding. Past decisions are filled in from the audit
+  log and the lapse notes.
+- A new tool for Vera, `load_stats`, reports for a period: what the gateway settled by
+  itself, by kind; the network's GitHub work (first responses, reviews, CI approvals
+  and re-runs, labels, reviewer requests, merges, closes, release drafts); per person
+  (the owner and each maintainer), decisions settled in the network with the median
+  time to decide, PRs and issues they settled on GitHub while the network had a
+  decision open, Felix's drafts they published, their own reviews, comments, merges
+  and closes, and the cards they were offered; what the network asked of people
+  (cards, reviewer requests, rejected proposals); and a four-week trend of the
+  maintainers' share of what people settled.
+- Settling on GitHub counts as load taken off too, because the network sent the work
+  to the right place. Time to first response and time to merge, from
+  `community_stats`, are the outcome measures beside it.
+- Vera copies it into the weekly scorecard (`network.load`), and Ada's weekly deck
+  gets a slide: a table per person with text bars, the four-week share, and a caption
+  with median time to decide. While maintainers have settled fewer than five
+  decisions in four weeks, the slide is the table and caption only.
+- Not chosen: a separate schedule posting the figures to Discord, which maintainers
+  would see before the owner had; and counting only card approvals, which missed most
+  of what maintainers do.
+- Not yet recorded: nudges to maintainers, which the gateway doesn't audit as events.

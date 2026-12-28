@@ -26,6 +26,10 @@
           "type": "object",
           "description": "Weekly only: read_audit's auto_approve, copied as it comes (decision 87): verdicts, eligible, ineligible_by_gate, approvals, withdrawn, the eligible verdicts that later went wrong, earlier weeks' eligible verdicts that went wrong this week, and whether approvals are paused"
         },
+        "load": {
+          "type": "object",
+          "description": "Weekly only: load_stats for the week, copied as it comes (decision 100): automatic work by kind, the network's GitHub work, the attention it asked for, per person (owner and maintainers) decisions settled in the network and on GitHub, their own GitHub work and cards offered, totals, shares and a four-week trend"
+        },
         "gateway_errors": {
           "type": "array",
           "description": "Weekly only: the gateway's own failures from read_audit, grouped where they say the same thing",

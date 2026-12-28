@@ -98,7 +98,7 @@ describe("get_decisions (C-3)", () => {
   const seed = async (ctx: any) => {
     const a = await ctx.db.createDecision({ agent: "mira", kind: "github.comment", target: T, summary: "Comment", rationale: "r", risk: "low", payload: { text: "Thanks" } });
     const b = await ctx.db.createDecision({ agent: "otto", kind: "discord.announce", target: "announcements", summary: "Announce", rationale: "r", risk: "medium", payload: { text: "Hi" } });
-    await ctx.db.decide(b.id, "rejected", "Not this week");
+    await ctx.db.decide(b.id, "rejected", "Not this week", { by: "owner", via: "network" });
     return { a, b };
   };
   const call = async (ctx: any, agent: string, status: string) => JSON.parse(await handleTool(ctx, agent, "s", "get_decisions", { status }));
@@ -318,10 +318,10 @@ describe("read_audit (decision 47)", () => {
     await ctx.db.updateSession("s3", "idle:end_turn", 7);
 
     const merge = await ctx.db.createDecision({ agent: "mira", kind: "github.comment", target: T, summary: "s", rationale: "r", risk: "low", payload: {} });
-    await ctx.db.decide(merge.id, "approved");
+    await ctx.db.decide(merge.id, "approved", undefined, { by: "owner", via: "network" });
     await ctx.db.markExecuted(merge.id, true, "ok");
     const no = await ctx.db.createDecision({ agent: "mira", kind: "github.merge", target: T, summary: "s", rationale: "r", risk: "medium", payload: {} });
-    await ctx.db.decide(no.id, "rejected", "tests are thin");
+    await ctx.db.decide(no.id, "rejected", "tests are thin", { by: "owner", via: "network" });
     await ctx.db.createDecision({ agent: "mira", kind: "tool.confirm", target: "bash", summary: "s", rationale: "r", risk: "high", payload: {} });
     await ctx.db.audit({ agent: "mira", event_type: "agent.mcp_tool_use", tool: "mcp__github__get_pr", permission: "allow" });
     await ctx.db.audit({ agent: "mira", event_type: "agent.tool_use", tool: "bash", permission: "deny", detail: { cmd: "rm" } });

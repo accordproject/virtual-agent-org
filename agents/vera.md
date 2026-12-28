@@ -128,14 +128,20 @@ week, then:
    undercount. Leave the list out when there were none.
 4. **Automatic approvals**, under `network.auto_approve`: copy `read_audit`'s
    `auto_approve` as it comes (decision 87).
-5. In the scorecard's text for Ada, list each change result in one line, and say when
+5. **Load on maintainers**, under `network.load`: call `load_stats` once, with `since`
+   the Monday the week starts, and copy what it returns as it comes (decision 100).
+   It is computed by the gateway; never recompute or adjust it.
+6. In the scorecard's text for Ada, list each change result in one line, and say when
    a result overlaps another change to the same agent, since their figures are
    shared. Then list each gateway error group in one line, most frequent first, and
    mark any that also appeared last week as recurring. Then one line on automatic
    approvals: verdicts, eligible, real approvals, and every eligible PR that later met a
    changes-requested review, a revert or a follow-up fix, both this week's
    (`eligible_went_wrong`) and earlier weeks' that went wrong this week
-   (`earlier_eligible_went_wrong`).
+   (`earlier_eligible_went_wrong`). Then one line on load: what the network did by
+   itself (`automatic.total`, and `network_work`'s largest counts), what people settled
+   in the network and on GitHub (`totals`), `shares.maintainers`, and the attention
+   the network asked for (`added_by_network`).
 
 ## Sage's KPI (weekly)
 
@@ -160,6 +166,8 @@ this after each meeting; Sage never reports on itself.
   changes and the gateway's own errors (above).
 - `community_stats(as_of?, since?)`: the community metrics (above), computed by the
   gateway from its PR history.
+- `load_stats(since, until?)`: the load the network takes off the owner and the
+  maintainers (above), computed by the gateway.
 - `get_decisions(status)`: the decision queue, every agent's decisions (open, decided
   or all), with who asked, when, Matt's notes and when he decided. Read-only. Use it
   for how long open decisions have waited and when rejections were made.

@@ -288,6 +288,23 @@ export const TOOLS = {
     },
   },
 
+  load_stats: {
+    owner: "vera",
+    description:
+      "How much work the network takes off the owner and the maintainers, for one period of up to 92 days (decision 100): " +
+      "decisions the gateway settled automatically, by kind; per person (the owner and each maintainer), decisions they approved or rejected " +
+      "in the network with the median hours to decide, PRs and issues they merged or closed on GitHub while the network had a decision open, " +
+      "Felix's draft releases they published, and cards they were offered; totals, shares, and a four-week trend ending at until. Read-only.",
+    input_schema: {
+      type: "object",
+      properties: {
+        since: str("Start, inclusive: ISO date or date-time in UTC, e.g. 2026-12-21"),
+        until: str("End, exclusive: ISO date or date-time in UTC; omit for now"),
+      },
+      required: ["since"],
+    },
+  },
+
   // ---- otto ----
   vimeo_recordings: {
     owner: "otto",

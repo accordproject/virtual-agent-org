@@ -258,7 +258,7 @@ describe("lapsing decisions", () => {
   it("never lapses an approved decision, which the gateway is already running", async () => {
     const { ctx } = setup(fakeGitHub({ state: "MERGED" }));
     const m = await merge(ctx);
-    await ctx.db.decide(m.id, "approved");
+    await ctx.db.decide(m.id, "approved", undefined, { by: "owner", via: "network" });
     await apply(ctx, "pull_request", prEvent("closed", { merged: true }));
     expect((await ctx.db.getDecision(m.id))?.status).toBe("approved");
   });

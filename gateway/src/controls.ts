@@ -13,7 +13,7 @@ function deploymentsFor(ctx: Ctx, agent: string): string[] {
 }
 
 export async function approve(ctx: Ctx, id: string, by?: string): Promise<string> {
-  if (!(await ctx.db.decide(id, "approved", by ? `Approved by ${by}, maintainer` : undefined))) return `${id} is not open.`;
+  if (!(await ctx.db.decide(id, "approved", by ? `Approved by ${by}, maintainer` : undefined, { by: by ?? "owner", via: "network" }))) return `${id} is not open.`;
   const d = (await ctx.db.getDecision(id))!;
   await ctx.db.audit({ agent: d.agent, session_id: d.session_id ?? undefined, event_type: by ? "maintainer.approved" : "owner.approved", detail: by ? { id, by } : { id } });
   try {
@@ -39,7 +39,7 @@ async function followUpFailure(ctx: Ctx, id: string) {
 
 export async function reject(ctx: Ctx, id: string, note?: string, by?: string): Promise<string> {
   if (by) note = `Rejected by ${by}, maintainer${note ? `: ${note}` : ""}`;
-  if (!(await ctx.db.decide(id, "rejected", note))) {
+  if (!(await ctx.db.decide(id, "rejected", note, { by: by ?? "owner", via: "network" }))) {
     // Allow a note to be added after the reject tap.
     const d = await ctx.db.getDecision(id);
     if (d?.status === "rejected" && note) {

@@ -1,6 +1,7 @@
 // Data access for the gateway's D1 database.
 
 import type { Tokens } from "./managed";
+import type { SettledRow } from "./load";
 
 /** lapsed: the gateway closed it because GitHub moved on, e.g. the PR merged or got new commits (decision 62), or the agent redrafted it (decision 78). */
 export type DecisionStatus = "open" | "approved" | "rejected" | "executed" | "failed" | "lapsed";
@@ -54,6 +55,18 @@ export interface Decision {
   created_at: string;
   decided_at: string | null;
   executed_at: string | null;
+  /** Who settled it (decision 100): "owner", a maintainer's name, "gateway", "ada", or a GitHub login. */
+  decided_by?: string | null;
+  /** How: network, auto, ada, github or lapsed (decision 100). */
+  decided_via?: DecidedVia | null;
+}
+
+/** How a decision was settled (decision 100). */
+export type DecidedVia = "network" | "auto" | "ada" | "github" | "lapsed";
+/** Who settled a decision and how, recorded with it (decision 100). */
+export interface DecidedBy {
+  by: string | null;
+  via: DecidedVia;
 }
 
 export interface Task {
@@ -366,6 +379,69 @@ export class Db {
   }
 
   /** Decisions created in [since, until), excluding tool confirmations. */
+  /** Decisions someone or something settled in [since, until), for the load report (decision 100). */
+  settledBetween(since: string, until: string) {
+    return this.db
+      .prepare(
+        "SELECT kind, target, decided_by, decided_via, status, created_at, decided_at FROM decisions " +
+          "WHERE decided_at >= ? AND decided_at < ? AND decided_via IN ('network', 'auto', 'ada', 'github') ORDER BY decided_at",
+      )
+      .bind(since, until)
+      .all<SettledRow>()
+      .then((r) => r.results);
+  }
+
+  /** How many decisions' cards each maintainer was sent in [since, until) (decision 89), by name. */
+  maintainerCardsBetween(since: string, until: string) {
+    return this.db
+      .prepare(
+        "SELECT j.value AS name, count(*) AS cards FROM audit a, json_each(json_extract(a.detail, '$.to')) j " +
+          "WHERE a.event_type = 'gateway.maintainer_cards' AND a.ts >= ? AND a.ts < ? GROUP BY j.value",
+      )
+      .bind(since, until)
+      .all<{ name: string; cards: number }>()
+      .then((r) => r.results);
+  }
+
+  /** The network's successful GitHub writes in [since, until), by tool, with how many asked for reviewers (decision 100). */
+  networkWritesBetween(since: string, until: string) {
+    return this.db
+      .prepare(
+        "SELECT tool, count(*) AS n, sum(CASE WHEN json_extract(detail, '$.args.fields') LIKE '%reviewers%' THEN 1 ELSE 0 END) AS reviewer_requests " +
+          "FROM audit WHERE event_type = 'github.write' AND ts >= ? AND ts < ? AND coalesce(json_extract(detail, '$.ok'), 1) = 1 GROUP BY tool",
+      )
+      .bind(since, until)
+      .all<{ tool: string; n: number; reviewer_requests: number }>()
+      .then((r) => r.results);
+  }
+
+  /** People's own reviews, comments, merges and closes in the repos in scope, from GitHub's events, in [since, until) (decision 100). */
+  githubActivityBetween(since: string, until: string) {
+    return this.db
+      .prepare(
+        "SELECT actor, event, action, detail, received_at FROM github_events WHERE received_at >= ? AND received_at < ? AND actor IS NOT NULL " +
+          "AND ((event = 'pull_request_review' AND action = 'submitted') OR (event = 'issue_comment' AND action = 'created') " +
+          "OR (event IN ('pull_request', 'issues') AND action = 'closed'))",
+      )
+      .bind(since, until)
+      .all<{ actor: string; event: string; action: string; detail: string | null; received_at: string }>()
+      .then((r) => r.results);
+  }
+
+  /** Releases published in [since, until) from one of Felix's drafts (same repo and tag), and who published each. */
+  releasesPublishedBetween(since: string, until: string) {
+    return this.db
+      .prepare(
+        "SELECT e.target AS repo, e.detail AS tag, e.actor AS actor FROM github_events e " +
+          "WHERE e.event = 'release' AND e.action = 'published' AND e.received_at >= ? AND e.received_at < ? " +
+          "AND EXISTS (SELECT 1 FROM decisions d WHERE d.kind = 'github.release_draft' AND d.status = 'executed' " +
+          "AND lower(d.target) = e.target AND json_extract(d.payload, '$.tag') = e.detail) ORDER BY e.received_at",
+      )
+      .bind(since, until)
+      .all<{ repo: string; tag: string; actor: string | null }>()
+      .then((r) => r.results);
+  }
+
   decisionsBetween(since: string, until: string) {
     return this.db
       .prepare(
@@ -861,10 +937,10 @@ export class Db {
   }
 
   /** Moves an open decision to approved/rejected. Returns false if it was not open. */
-  async decide(id: string, status: "approved" | "rejected", note?: string): Promise<boolean> {
+  async decide(id: string, status: "approved" | "rejected", note: string | undefined, who: DecidedBy): Promise<boolean> {
     const r = await this.db
-      .prepare("UPDATE decisions SET status = ?, note = ?, decided_at = datetime('now') WHERE id = ? AND status = 'open'")
-      .bind(status, note ?? null, id.toUpperCase())
+      .prepare("UPDATE decisions SET status = ?, note = ?, decided_at = datetime('now'), decided_by = ?, decided_via = ? WHERE id = ? AND status = 'open'")
+      .bind(status, note ?? null, who.by, who.via, id.toUpperCase())
       .run();
     return (r.meta?.changes ?? 0) > 0;
   }
@@ -896,10 +972,11 @@ export class Db {
   }
 
   /** Closes a decision GitHub has moved past (decision 62). Returns false if it was no longer open. */
-  async lapse(id: string, note: string): Promise<boolean> {
+  /** Closes an open decision nobody decided; `who` names the GitHub user whose merge or close ended it (decision 100). */
+  async lapse(id: string, note: string, who: DecidedBy = { by: null, via: "lapsed" }): Promise<boolean> {
     const r = await this.db
-      .prepare("UPDATE decisions SET status = 'lapsed', note = ?, decided_at = datetime('now') WHERE id = ? AND status = 'open'")
-      .bind(note, id.toUpperCase())
+      .prepare("UPDATE decisions SET status = 'lapsed', note = ?, decided_at = datetime('now'), decided_by = ?, decided_via = ? WHERE id = ? AND status = 'open'")
+      .bind(note, who.by, who.via, id.toUpperCase())
       .run();
     return (r.meta?.changes ?? 0) > 0;
   }

@@ -52,7 +52,7 @@ async function decided(ctx: Ctx, agent: string, n: number, kind = "github.commen
   const ids: string[] = [];
   for (let i = 0; i < n; i++) {
     const d = await ctx.db.createDecision({ agent, kind, target: "accordproject/concerto#1", summary: "s", rationale: "r", risk: "low" });
-    await ctx.db.decide(d.id, i % 2 ? "rejected" : "approved");
+    await ctx.db.decide(d.id, i % 2 ? "rejected" : "approved", undefined, { by: "owner", via: "network" });
     ids.push(d.id);
   }
   return ids;
@@ -137,7 +137,7 @@ describe("spec.change proposals", () => {
     const { ctx } = loopCtx();
     await decided(ctx, "mira", 10);
     const first = (await propose(ctx, "mira", PAYLOAD)).match(/D-\d+/)![0];
-    await ctx.db.decide(first, "rejected");
+    await ctx.db.decide(first, "rejected", undefined, { by: "owner", via: "network" });
     const refused = propose(ctx, "mira", PAYLOAD);
     await expect(refused).rejects.toBeInstanceOf(ToolError);
     await expect(refused).rejects.toThrow(new RegExp(`mira already has a proposal from the last 7 days: ${first}`));
@@ -181,7 +181,7 @@ describe("spec.change proposals", () => {
     await expect(propose(ctx, "mira", { ...repeat, evidence: ["D-1", "audit:3"] })).rejects.toThrow(msg);
     await expect(propose(ctx, "mira", { ...repeat, evidence: [otto] })).rejects.toThrow(msg);
     const tc = await ctx.db.createDecision({ agent: "mira", kind: "tool.confirm", target: "bash", summary: "s", rationale: "r", risk: "high" });
-    await ctx.db.decide(tc.id, "rejected");
+    await ctx.db.decide(tc.id, "rejected", undefined, { by: "owner", via: "network" });
     await expect(propose(ctx, "mira", { ...repeat, evidence: [tc.id] })).rejects.toThrow(msg);
     expect(await propose(ctx, "mira", { ...repeat, evidence: ["D-1", "D-2"] })).toMatch(/^Queued as D-\d+/);
     // For the network, any agent's rejection will do.

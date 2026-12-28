@@ -12,6 +12,7 @@ import { parseTarget, type RepoRef } from "./github";
 import { ACTIVITY_DAYS, activityLine, requestCiFix } from "./githubEvents";
 import { afterReview, autoApproveSummary, onRevertOutcome } from "./autoApprove";
 import { recordGithubWrite } from "./githubWrites";
+import { loadStats } from "./load";
 import { memberOf } from "./people";
 import {
   GATEWAY_LABEL, KIND_LABELS, blockedNote, blockedOnly, checklist, ciApprovalRisks, failed, mergeCard, mergeChecks, parseAssessment, parseFindings, prFacts, publicTextProblems, queueFrom, renderReview, reviewConfig, reviewLabels, type PrFacts, type ReviewFinding,
@@ -306,6 +307,16 @@ const HANDLERS: Record<ToolName, Handler> = {
   },
 
   read_audit: async (ctx, { input }) => readAudit(ctx, input),
+
+  load_stats: async (ctx, { input }) => {
+    const since = d1Time(s(input.since, "since"), "since");
+    const until = input.until ? d1Time(s(input.until, "until"), "until") : d1Time(new Date().toISOString(), "until");
+    if (since >= until) throw new ToolError("since must be before until");
+    if (Date.parse(`${until.replace(" ", "T")}Z`) - Date.parse(`${since.replace(" ", "T")}Z`) > MAX_AUDIT_DAYS * 86_400_000) {
+      throw new ToolError(`Ask for ${MAX_AUDIT_DAYS} days or fewer at a time`);
+    }
+    return JSON.stringify(await loadStats(ctx, since, until));
+  },
 
   community_stats: async (ctx, { input }) => {
     const day = (v: unknown, field: string) => {
@@ -778,7 +789,7 @@ async function decideAction(ctx: Ctx, sessionId: string, input: Input): Promise<
     if (d.status !== "open") throw new ToolDenied(`${id} is ${d.status}, not open.`);
     const later = await ctx.db.laterDecision(d);
     if (!later) throw new ToolDenied(`${id} has no later decision from ${cap(d.agent)} for ${d.target}, so it isn't superseded. Put it to Matt.`);
-    if (!(await ctx.db.decide(id, "rejected", `Superseded by ${later.id}. ${why}`))) throw new ToolError(`${id} is no longer open.`);
+    if (!(await ctx.db.decide(id, "rejected", `Superseded by ${later.id}. ${why}`, { by: "ada", via: "ada" }))) throw new ToolError(`${id} is no longer open.`);
   } else if (outcome === "approved") {
     if (d.status !== "open") throw new ToolDenied(`${id} is ${d.status}, not open.`);
     if (d.kind !== "github.approve_ci" || d.risk !== "low") {
@@ -789,7 +800,7 @@ async function decideAction(ctx: Ctx, sessionId: string, input: Input): Promise<
     const gh = await ctx.github();
     const reasons = [...ciSensitivePaths(await gh.pullFiles(ref)).map((f) => `the PR changes ${f}`), ...(await ciApprovalRisks(gh, ref))];
     if (reasons.length) throw new ToolDenied(`Not approved; put ${id} to Matt:\n- ${reasons.join("\n- ")}`);
-    if (!(await ctx.db.decide(id, "approved", why))) throw new ToolError(`${id} is no longer open.`);
+    if (!(await ctx.db.decide(id, "approved", why, { by: "ada", via: "ada" }))) throw new ToolError(`${id} is no longer open.`);
     const r = await executeDecision(ctx, { ...d, status: "approved" })
       .then((x) => (x.manual ? { ok: false, result: `${d.kind} has no executor` } : x))
       .catch((e) => ({ ok: false, result: e instanceof Error ? e.message : String(e) }));

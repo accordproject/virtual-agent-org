@@ -6,7 +6,7 @@ paginate: true
 
 <!--
 Example of Ada's weekly update (agents/ada.md, "Weekly update"). Copy the shape, not
-the figures: ten slides in this order, each with one point. It is adapted from the
+the figures: eleven slides in this order, each with one point. It is adapted from the
 progress deck shown to the Tech WG on 11 November 2026, so it covers the first twelve
 days rather than one week.
 -->
@@ -65,6 +65,22 @@ Proposed from evidence → approved by the chair → built as a PR → measured 
 | 2 / 4 | news-brief items raised at the WG |
 
 *Counts are approximate and hand-tallied from the decision log.*
+
+---
+
+# Load on maintainers
+
+<!-- Illustrative: added with decision 100, after the deck this example is adapted from. Names and figures are placeholders. -->
+
+| Who | Settled | In network | On GitHub | Own reviews and comments |
+| --- | --- | --- | --- | --- |
+| Owner | ██████████████████████████ | 24 | 2 | 6 |
+| Maintainer A | ████░░░░░░░ | 4 | 7 | 18 |
+| Maintainer B | ██░ | 2 | 1 | 9 |
+
+Maintainers' share of what people settled, last four weeks: 12% · 18% · 25% · 34%
+
+*Median time to decide in the network: owner 5 hours, maintainers 9 hours. The network did about 210 things by itself and asked people for 38 decisions and 41 reviews. Time to first response 0.4 days (last week 0.6); time to merge 6.1 days (last week 7.0).*
 
 ---
 

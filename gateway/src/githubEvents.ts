@@ -8,7 +8,7 @@ import { inScope, safeJson } from "./actions";
 import { AgentUnavailable, refreshDecisionCard, startSession, taskModel } from "./agents";
 import { withdrawStaleApprovals } from "./autoApprove";
 import { outOfSubrequests, type Ctx } from "./context";
-import { AFTER_RERUN, type GitHubEvent, type Wake } from "./db";
+import { AFTER_RERUN, type DecidedBy, type GitHubEvent, type Wake } from "./db";
 import { parseTarget, type RepoRef } from "./github";
 import { noteAuthFailure } from "./health";
 import { FIRST_TIME, checklist, failed, mergeChecks, prFacts, type PrFacts } from "./review";
@@ -194,7 +194,7 @@ async function queueCiFailed(ctx: Ctx, target: string, sha: string) {
 export async function onClosed(ctx: Ctx, target: string, how: "merged" | "closed", actor: string | null) {
   const by = actor ? ` by ${actor}` : "";
   for (const d of await ctx.db.openDecisionsOn(target)) {
-    if (ENDED_BY_CLOSE.includes(d.kind)) await lapse(ctx, d.id, d.agent, `${how} on GitHub${by}`);
+    if (ENDED_BY_CLOSE.includes(d.kind)) await lapse(ctx, d.id, d.agent, `${how} on GitHub${by}`, { by: actor, via: "github" });
   }
   const review = await ctx.db.latestReview(target);
   if (review && !review.outcome) await ctx.db.setReviewOutcome(target, how, `${how} on GitHub${by}`);
@@ -211,8 +211,8 @@ export async function lapseOldHeads(ctx: Ctx, target: string, head: string) {
   }
 }
 
-async function lapse(ctx: Ctx, id: string, agent: string, why: string) {
-  if (!(await ctx.db.lapse(id, why))) return;
+async function lapse(ctx: Ctx, id: string, agent: string, why: string, who?: DecidedBy) {
+  if (!(await ctx.db.lapse(id, why, who))) return;
   await ctx.db.audit({ agent, event_type: "gateway.decision_lapsed", detail: { id, why } });
   await refreshDecisionCard(ctx, id);
 }
