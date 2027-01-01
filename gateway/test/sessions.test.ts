@@ -5,7 +5,7 @@ import { syncPrHistory } from "../src/community";
 import { OUTPUT_WAIT, RENDER_SYSTEM, RENDER_TOOLS, renderMessage } from "../src/deck";
 import { Db } from "../src/db";
 import { dailyCheck, dispatchWakes, triageCheck } from "../src/githubEvents";
-import { cronMatches, localTime, parseCron } from "../src/cron";
+import { clockChanges, cronMatches, localTime, parseCron, runsInClockChanges } from "../src/cron";
 import { apiAvailable, apiDown } from "../src/health";
 import { ManagedAgentsError } from "../src/managed";
 import { handleTool } from "../src/tools";
@@ -620,6 +620,27 @@ describe("schedules the gateway runs (decision 67)", () => {
     expect(() => parseCron("0 25 * * *")).toThrow(/out of range/);
     expect(() => parseCron("0 8 * * MON")).toThrow(/not supported/);
   });
+  it("finds the hour each timezone skips or repeats, whatever form the cron takes", () => {
+    const from = new Date("2027-01-01T00:00:00Z");
+    const london = clockChanges("Europe/London", from);
+    expect(london).toEqual([
+      { date: "2027-03-28", kind: "skipped", start: "01:00", minutes: 60 },
+      { date: "2027-10-31", kind: "repeated", start: "01:00", minutes: 60 },
+    ]);
+    // New York skips 02:00 but repeats 01:00; a timezone without changes has none.
+    expect(clockChanges("America/New_York", from).map((c) => `${c.kind} ${c.start}`)).toEqual(["skipped 02:00", "repeated 01:00"]);
+    expect(clockChanges("Asia/Kolkata", from)).toEqual([]);
+    const hits = (cron: string) => runsInClockChanges(parseCron(cron), london).map((r) => `${r.change.kind} ${r.time}`);
+    expect(hits("30 1 * * *")).toEqual(["skipped 01:30", "repeated 01:30"]);
+    expect(hits("0 0,1 * * *")).toEqual(["skipped 01:00", "repeated 01:00"]);
+    expect(hits("0 1-3 * * 0")).toEqual(["skipped 01:00", "repeated 01:00"]); // both changes are on a Sunday
+    expect(hits("*/30 * * * *")).toEqual(["skipped 01:00", "skipped 01:30", "repeated 01:00", "repeated 01:30"]);
+    // London only changes 01:00-01:59: 02:00 and 03:00 are ordinary hours there.
+    expect(hits("0 2 * * *")).toEqual([]);
+    expect(hits("0 3 * * *")).toEqual([]);
+    expect(hits("30 1 * * 1-5")).toEqual([]); // weekdays, and both changes are on Sundays
+  });
+
 
   it("starts a run once, on the task's model and effort, within the catch-up window", async () => {
     const { ctx, fakes } = ctxWith();

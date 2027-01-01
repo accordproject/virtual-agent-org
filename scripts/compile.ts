@@ -7,7 +7,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BUILTIN_TOOLS, EFFORTS, FILE_TOOLS, ROOT, loadAll, readText, type ReviewYaml } from "./lib";
-import { parseCron } from "../gateway/src/cron";
+import { clockChanges, parseCron, runsInClockChanges, type ClockChange, type Cron } from "../gateway/src/cron";
 import { REPOS_MARKER, REPO_RE } from "./repos";
 import { KIND_LABELS } from "../gateway/src/review";
 
@@ -180,7 +180,8 @@ export function validateAutoApprove(a: ReviewYaml["auto_approve"]): string[] {
   return errs;
 }
 
-export function validate(cfg = loadAll()): string[] {
+/** `now` is where the year of clock changes checked against starts. */
+export function validate(cfg = loadAll(), now = new Date()): string[] {
   const { network, models, permissions, schedules, mcp, specs, people, peopleIds, discord, review } = cfg;
   const errs: string[] = [];
 
@@ -348,13 +349,14 @@ export function validate(cfg = loadAll()): string[] {
   }
 
   const seen = new Set<string>();
+  const changes = clockChanges(network.network.timezone, now);
   for (const s of schedules.schedules) {
     if (seen.has(s.name)) errs.push(`schedule ${s.name}: duplicate name`);
     seen.add(s.name);
     if (!names.includes(s.agent)) errs.push(`schedule ${s.name}: unknown agent "${s.agent}"`);
     if (s.cron.trim().split(/\s+/).length !== 5) errs.push(`schedule ${s.name}: cron must have 5 fields`);
-    const hour = s.cron.trim().split(/\s+/)[1];
-    if (/^[123]$/.test(hour)) errs.push(`schedule ${s.name}: avoid 01:00–03:00 local (DST)`);
+    const clash = clockChangeProblem(s.cron, changes);
+    if (clash) errs.push(`schedule ${s.name}: ${clash}`);
     if (!(s.budget_usd > 0 && s.budget_usd <= 10)) errs.push(`schedule ${s.name}: budget_usd must be between 0 and 10`);
     if ("tier" in s) errs.push(`schedule ${s.name}: name a task from models.yaml with task:, not a tier`);
     if (s.task !== undefined && !models.agents[s.agent]?.tasks?.[s.task]) errs.push(`schedule ${s.name}: ${s.agent} has no task "${s.task}" in models.yaml`);
@@ -382,6 +384,28 @@ export function validate(cfg = loadAll()): string[] {
     }
   }
   return errs;
+}
+
+/**
+ * Why a schedule's cron clashes with the network timezone's clock changes, or null.
+ * A time the clocks skip never runs; one they repeat may run twice. Checked against
+ * the real changes in the next year, so any cron form counts ("2", "02", "0,1", "1-3",
+ * a step), and only the hour that actually changes is refused. A cron the gateway's
+ * parser can't read is left to the checks above.
+ */
+export function clockChangeProblem(cron: string, changes: ClockChange[]): string | null {
+  let c: Cron;
+  try {
+    c = parseCron(cron);
+  } catch {
+    return null;
+  }
+  const runs = runsInClockChanges(c, changes);
+  if (!runs.length) return null;
+  const say = ({ change, time }: (typeof runs)[number]) =>
+    `${time} on ${change.date}, ${change.kind === "skipped" ? "which the clocks skip" : "which happens twice"}`;
+  const first = runs[0].change;
+  return `runs at ${say(runs[0])}${runs.length > 1 ? ` (and ${runs.length - 1} more clock-change time${runs.length > 2 ? "s" : ""})` : ""}: move it out of the hour from ${first.start} local`;
 }
 
 /** The daily triage pass in schedules.yaml; the gateway's extra passes follow it (decision 65). */
