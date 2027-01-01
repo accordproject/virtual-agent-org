@@ -111,7 +111,8 @@
     "accordproject/concerto-codegen",
     "accordproject/apap",
     "accordproject/techdocs",
-    "accordproject/concerto-docs"
+    "accordproject/concerto-docs",
+    "accordproject/markdown-transform"
   ],
   "date_versioned": [
     "accordproject/template-playground"

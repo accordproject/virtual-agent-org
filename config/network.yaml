@@ -25,6 +25,7 @@ github:
     - accordproject/apap
     - accordproject/techdocs
     - accordproject/concerto-docs
+    - accordproject/markdown-transform
   # Repos released with date versions (vYYYY.MM.DD) rather than semver: websites, which
   # nothing depends on by version (decision 96). Each must also be in repos.
   date_versioned:
