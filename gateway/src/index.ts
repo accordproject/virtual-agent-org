@@ -9,7 +9,7 @@ import { checkEnv, type Env } from "./env";
 import { apiAvailable, apiDown } from "./health";
 import { runSchedules } from "./schedules";
 import { refreshDue } from "./dependencies";
-import { applyEvent, dailyCheck, dispatchWakes, normalise, triageCheck } from "./githubEvents";
+import { applyEvent, dailyCheck, dispatchWakes, ownerFallbackDaily, normalise, triageCheck } from "./githubEvents";
 import { housekeeping, processSession, sessionWebhookFailed, sweep } from "./sessions";
 import type { TgUpdate } from "./telegram";
 import { timingSafeEqual, verifyGitHub, verifyWebhook } from "./webhookVerify";
@@ -123,6 +123,8 @@ export default {
         if (part !== "github") {
           await housekeeping(ctx).catch((e) => ctx.db.audit({ event_type: "gateway.housekeeping_error", detail: String(e) }));
           await tickChanges(ctx);
+          // Decision 102: once a day, whether or not the GitHub webhook is set up.
+          await ownerFallbackDaily(ctx).catch((e) => ctx.db.audit({ event_type: "gateway.owner_fallback_error", detail: String(e) }));
           // Decision 80: while the API refuses the gateway's key, nothing that calls it runs,
           // and schedules are held to start once it works.
           const up = await apiAvailable(ctx).catch(() => true);

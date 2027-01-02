@@ -6,7 +6,7 @@ import { ownerFallback, postDecision } from "../src/agents";
 import { handleUpdate } from "../src/commands";
 import { HEAD, NETWORK, fakeGitHub, makeTestCtx, memoryD1 } from "./helpers";
 import { Db } from "../src/db";
-import { dailyCheck } from "../src/githubEvents";
+import { ownerFallbackDaily } from "../src/githubEvents";
 
 describe("request_action", () => {
   it("refuses kinds the agent may not request", async () => {
@@ -575,7 +575,8 @@ describe("Accord Project bump cards go to maintainers first (decision 102)", () 
     const d = (await ctx.db.listDecisions({ status: "open" })).find((x) => x.kind === "github.merge")!;
     expect(d.maintainers_only).toBe(1);
     expect(d.owner_notified_at).not.toBeNull();
-    expect(toOwner(fakes).dm.length + mergeCard(fakes).length).toBeGreaterThan(0);
+    expect(toOwner(fakes).dm).toHaveLength(1);
+    expect(mergeCard(fakes)).toHaveLength(1);
   });
 
   it("still sends an ordinary merge to the owner", async () => {
@@ -584,7 +585,8 @@ describe("Accord Project bump cards go to maintainers first (decision 102)", () 
     const d = (await ctx.db.listDecisions({ status: "open" })).find((x) => x.kind === "github.merge")!;
     expect(d.maintainers_only).toBe(0);
     expect(d.owner_notified_at).not.toBeNull();
-    expect(toOwner(fakes).dm.length + mergeCard(fakes).length).toBeGreaterThan(0);
+    expect(toOwner(fakes).dm).toHaveLength(1);
+    expect(mergeCard(fakes)).toHaveLength(1);
   });
 
   it("falls back to the owner after 3 days, with the 3-day line, once only", async () => {
@@ -612,13 +614,26 @@ describe("Accord Project bump cards go to maintainers first (decision 102)", () 
     expect(mergeCard(fakes)).toHaveLength(0);
   });
 
-  it("runs the fallback from the daily check, once it is due", async () => {
+  it("runs the fallback once a day, once it is due, with no webhook involved", async () => {
     const { ctx, fakes, d1 } = setup({ bump: true, app: "telegram" });
     await queueMerge(ctx, fakes);
     d1.sqlite.prepare("UPDATE decisions SET created_at = datetime('now', '-4 days') WHERE kind = 'github.merge'").run();
-    await dailyCheck(ctx, new Date("2027-01-02T00:00:00Z")); // before 05:30 local: not due
+    expect(await ownerFallbackDaily(ctx, new Date("2027-01-02T00:00:00Z"))).toBe(0); // before 05:30 local: not due
     expect(mergeCard(fakes)).toHaveLength(0);
-    await dailyCheck(ctx, new Date("2027-01-02T12:00:00Z"));
+    expect(await ownerFallbackDaily(ctx, new Date("2027-01-02T12:00:00Z"))).toBe(1);
     expect(mergeCard(fakes)).toHaveLength(1);
+    expect(await ownerFallbackDaily(ctx, new Date("2027-01-02T13:00:00Z"))).toBe(0); // claimed for the day
+  });
+
+  it("gives the owner the card from /queue, and maintainers no new DM", async () => {
+    const { ctx, fakes } = setup({ bump: true, app: "telegram" });
+    await queueMerge(ctx, fakes);
+    const dms = fakes.dms.length;
+    expect(mergeCard(fakes)).toHaveLength(0);
+    await handleUpdate(ctx, { update_id: 1, message: { message_id: 1, from: { id: 42 }, chat: { id: 42, type: "private" }, text: "/queue" } } as any);
+    expect(mergeCard(fakes)).toHaveLength(1);
+    expect(fakes.dms).toHaveLength(dms);
+    const d = (await ctx.db.listDecisions({ status: "open" })).find((x) => x.kind === "github.merge")!;
+    expect(d.owner_notified_at).not.toBeNull();
   });
 });

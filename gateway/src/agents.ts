@@ -146,7 +146,7 @@ export async function postDecision(ctx: Ctx, d: Decision) {
 }
 
 /** Sends the owner the card by the approvals_app path, with an optional first line, and records that they have it. */
-async function sendOwnerCards(ctx: Ctx, d: Decision, note?: string) {
+export async function sendOwnerCards(ctx: Ctx, d: Decision, note?: string) {
   const app = ctx.network.approvals_app ?? "both";
   const onDiscord = app !== "telegram" && (await postDiscordCard(ctx, d, note));
   if (!(onDiscord && app === "discord")) {

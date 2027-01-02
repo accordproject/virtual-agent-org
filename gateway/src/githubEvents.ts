@@ -527,6 +527,13 @@ export function dailyCheckDue(timezone: string, now = new Date()): { date: strin
   return { date, due: minutes >= 5 * 60 + 30 };
 }
 
+/** Runs ownerFallback once per local day, from the first cron run after 05:30. */
+export async function ownerFallbackDaily(ctx: Ctx, now = new Date()): Promise<number> {
+  const { date, due } = dailyCheckDue(ctx.network.timezone, now);
+  if (!due || !(await ctx.db.claimEvent(`owner-fallback:${date}`))) return 0;
+  return ownerFallback(ctx);
+}
+
 /**
  * GitHub doesn't retry failed deliveries, so once a day the gateway re-reads the open
  * PRs and issues the network tracks and applies the same rules. It never lists whole
@@ -538,11 +545,6 @@ export function dailyCheckDue(timezone: string, now = new Date()): { date: strin
 export async function dailyCheck(ctx: Ctx, now = new Date()) {
   const { date, due } = dailyCheckDue(ctx.network.timezone, now);
   if (!due) return;
-  try {
-    await ownerFallback(ctx);
-  } catch (e) {
-    await ctx.db.audit({ agent: "gateway", event_type: "gateway.owner_fallback_error", detail: { error: String(e) } });
-  }
   const claimed = `github-daily:${date}:`;
   let budget = Math.min(DAILY_CHECK.perRun, DAILY_CHECK.total - (await ctx.db.countClaims(claimed)));
   // Once the day's allowance is used, the rest of the day's cron runs read nothing more.

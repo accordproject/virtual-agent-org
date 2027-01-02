@@ -1,6 +1,6 @@
 // Telegram update handling: who is speaking, what they may do, and routing.
 
-import { agentFromText, failureText, messageAgent, postDecision, replyToAgentMessage } from "./agents";
+import { agentFromText, failureText, messageAgent, replyToAgentMessage, sendOwnerCards } from "./agents";
 import { decisionButtons, decisionCard } from "./format";
 import type { SentMessage } from "./db";
 import { cap, type Ctx } from "./context";
@@ -178,7 +178,7 @@ async function handleMessage(ctx: Ctx, m: TgMessage) {
           await reply("Queue is empty.");
           return;
         }
-        if (role === "owner") for (const d of open.slice(0, 10)) await postDecision(ctx, d);
+        if (role === "owner") for (const d of open.slice(0, 10)) await sendOwnerCards(ctx, d);
         else await reply(open.map((d) => `${d.id} · ${cap(d.agent)} · ${d.summary}`).join("\n"));
         if (open.length > 10) await reply(`${open.length - 10} more. Clear these first.`);
         return;
