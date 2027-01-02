@@ -1184,6 +1184,15 @@ export class Db {
     return results;
   }
 
+  /** An agent's decisions of one kind that ran in the last day, newest first (decision 103's daily limit). */
+  async executedToday(agent: string, kind: string): Promise<Decision[]> {
+    const { results } = await this.db
+      .prepare("SELECT * FROM decisions WHERE agent = ? AND kind = ? AND status = 'executed' AND created_at >= datetime('now', '-1 day') ORDER BY seq DESC LIMIT 50")
+      .bind(agent, kind)
+      .all<Decision>();
+    return results;
+  }
+
   /** Closes a decision GitHub has moved past (decision 62). Returns false if it was no longer open. */
   /** Closes an open decision nobody decided; `who` names the GitHub user whose merge or close ended it (decision 100). */
   async lapse(id: string, note: string, who: DecidedBy = { by: null, via: "lapsed" }): Promise<boolean> {

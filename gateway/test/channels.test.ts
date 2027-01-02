@@ -571,6 +571,99 @@ describe("message.person as a Discord DM", () => {
   });
 });
 
+describe("DMs to TSC members and maintainers go without a card (decision 103)", () => {
+  const TEXT = "Tech WG briefing for Wednesday. Agenda: release plan, then open actions.";
+  const ask = (to: unknown, extra: Record<string, unknown> = {}) => ({ kind: "message.person", target: "x", summary: "Briefing", rationale: "Weekly", risk: "medium", payload: { to, text: TEXT }, ...extra });
+  const setup = () => makeTestCtx({ dryRun: false });
+  // The owner's own approval cards arrive as DMs too; these are the DMs to the recipients.
+  const sentTo = (fakes: any) => fakes.dms.filter((d: any) => d.user !== "111111111111111111");
+
+  it("sends at once, signed by the agent, with no card", async () => {
+    const { ctx, fakes } = setup();
+    const out = await handleTool(ctx, "otto", "s", "request_action", ask(["janedoe", "Ali Khan"]));
+    expect(out).toMatch(/^D-\d+ done: Sent a Discord DM to Jane Doe, Ali Khan/);
+    expect(sentTo(fakes).map((d: any) => d.user)).toEqual(["123456789012345678", "223456789012345678"]);
+    expect(sentTo(fakes)[0].content).toBe(`${TEXT}\n\n-# Sent automatically by Otto (Meetings), an Accord Project agent.`);
+    expect(fakes.sent).toEqual([]);
+    expect(fakes.dcEdits).toEqual([]);
+    expect(await ctx.db.getDecision(out.match(/D-\d+/)![0])).toMatchObject({ status: "executed", decided_by: "gateway", decided_via: "auto" });
+  });
+
+  it("sends a second DM to the same person within a day to Matt as a card, saying why", async () => {
+    const { ctx, fakes } = setup();
+    await handleTool(ctx, "otto", "s", "request_action", ask(["janedoe"]));
+    const out = await handleTool(ctx, "otto", "s", "request_action", ask(["janedoe"]));
+    expect(out).toMatch(/^Queued as D-\d+/);
+    expect(sentTo(fakes)).toHaveLength(1);
+    const d = await ctx.db.getDecision(out.match(/D-\d+/)![0]);
+    expect(d?.status).toBe("open");
+    expect(d?.rationale).toMatch(/Jane Doe already had a DM from Otto in the last 24 hours/);
+    // Someone else is still fine.
+    expect(await handleTool(ctx, "otto", "s", "request_action", ask(["alikhan"]))).toMatch(/done/);
+  });
+
+  it("sends a card when someone has no Discord id, the text looks unfinished, the agent rates it high, or a member set it going", async () => {
+    const { ctx, fakes } = setup();
+    const card = async (input: any, session = "s") => {
+      const out = await handleTool(ctx, "otto", session, "request_action", input);
+      expect(out).toMatch(/^Queued as D-\d+/);
+      return (await ctx.db.getDecision(out.match(/D-\d+/)![0]))!;
+    };
+    expect((await card(ask(["samlee"]))).rationale).toMatch(/Sam Lee has no Discord id/);
+    expect((await card({ ...ask(["janedoe"]), payload: { to: ["janedoe"], text: "Agenda: [insert agenda here]." } })).rationale).toMatch(/looks unfinished/);
+    await card(ask(["janedoe"], { risk: "high" }));
+    await ctx.db.upsertSession({ id: "sesn_m", agent: "otto", origin: "task", started_by: "member:discord:Ali Khan" });
+    await card(ask(["janedoe"]), "sesn_m");
+    expect(sentTo(fakes)).toEqual([]);
+  });
+
+  it("sends a card for everything when the kind isn't auto", async () => {
+    const { ctx: base } = setup();
+    const { ctx, fakes } = makeTestCtx({ dryRun: false, network: { ...base.network, action_kinds: { ...base.network.action_kinds, "message.person": { risk: "medium", executor: "discord_dm" } } } });
+    expect(await handleTool(ctx, "otto", "s", "request_action", ask(["janedoe"]))).toMatch(/^Queued as D-\d+/);
+    expect(sentTo(fakes)).toEqual([]);
+  });
+});
+
+describe("#agent-ops posts go without a card (decision 103)", () => {
+  const TEXT = "accordproject/concerto#3 has waited 4 days for review";
+  const setup = () => {
+    const base = makeTestCtx().ctx.network;
+    return makeTestCtx({ dryRun: false, network: { ...base, action_kinds: { ...base.action_kinds, "discord.ops": { risk: "low", executor: "discord_ops", auto: true } }, agents: { ...base.agents, ada: { ...base.agents.ada, requestable: ["discord.ops"] } } } });
+  };
+  const post = (ctx: any, mention: unknown, { agent = "mira", text = TEXT, session = "s", risk = "low" } = {}) =>
+    handleTool(ctx, agent, session, "request_action", { kind: "discord.ops", target: "discord:#agent-ops", summary: "Nudge", rationale: "r", risk, payload: { text, mention } });
+  const held = async (ctx: any, out: string) => {
+    expect(out).toMatch(/^Queued as D-\d+/);
+    return (await ctx.db.getDecision(out.match(/D-\d+/)![0]))!.rationale as string;
+  };
+
+  it("posts at once, pinging who it names, with no card", async () => {
+    const { ctx, fakes } = setup();
+    expect(await post(ctx, ["alikhan", "maintainers-concerto"], {})).toMatch(/^D-\d+ done: Posted to #agent-ops pinging Ali Khan/);
+    expect(fakes.ops).toHaveLength(1);
+    expect(fakes.sent).toEqual([]);
+  });
+
+  it("sends a card when someone named can't be pinged, the text looks unfinished, Ada asked, a member set it going, or it's rated high", async () => {
+    const { ctx, fakes } = setup();
+    expect(await held(ctx, await post(ctx, ["alikhan", "stranger"]))).toMatch(/stranger can't be pinged/);
+    expect(await held(ctx, await post(ctx, ["alikhan"], { text: `${TEXT}. TODO: add the rest` }))).toMatch(/looks unfinished \("TODO"\)/);
+    expect(await held(ctx, await post(ctx, ["alikhan"], { agent: "ada" }))).toMatch(/Ada's posts always need approval/);
+    await held(ctx, await post(ctx, ["alikhan"], { risk: "high" }));
+    await ctx.db.upsertSession({ id: "sesn_m", agent: "mira", origin: "task", started_by: "member:discord:Ali Khan" });
+    await held(ctx, await post(ctx, ["alikhan"], { session: "sesn_m" }));
+    expect(fakes.ops).toEqual([]);
+  });
+
+  it("sends a card once the agent has posted 5 times in a day", async () => {
+    const { ctx, fakes } = setup();
+    for (let i = 0; i < 5; i++) expect(await post(ctx, ["alikhan"])).toMatch(/done/);
+    expect(await held(ctx, await post(ctx, ["alikhan"]))).toMatch(/Mira has already posted 5 times in the last 24 hours/);
+    expect(fakes.ops).toHaveLength(5);
+  });
+});
+
 describe("replying to an agent's message", () => {
   const OWNER = "111111111111111111";
   const JANE = "123456789012345678";

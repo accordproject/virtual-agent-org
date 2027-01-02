@@ -1482,3 +1482,31 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
 - Felix's release run treats a merged `@accordproject` bump as releasable (patch, or
   minor across an upstream major). A merged bump in a repo with in-scope dependants
   queues a prompt `release_after_bump` wake.
+
+**103. Direct messages and #agent-ops posts to TSC members and maintainers go without the owner** · RESOLVED
+
+- Every `message.person` DM waited for the owner's card. In the 90 days to 2 January
+  2027 there were ten, all Otto's weekly Tech WG briefing to the WG chair. Nine were
+  approved as written, in about 20 minutes on average. The one rejection was for context
+  the agent didn't have (the call was cancelled), not the text. A redraft and its
+  original were both approved, so the chair got the briefing twice.
+- `message.person` becomes `auto` by the owner's decision. The gateway sends the DM
+  without a card when every recipient is a TSC member or maintainer with a Discord id,
+  the text has no sign of an unfinished draft, and none of the recipients had a DM from
+  that agent in the last 24 hours. It adds a line saying the DM was sent automatically
+  by the agent. Otherwise, or when the agent rates it high or a member set the work
+  going, it's a card as before, with what stopped it.
+- The daily limit also covers redrafts: a second DM to the same person within a day
+  goes to the owner. The owner gets no copy of automatic DMs; they are in the audit log
+  and the weekly report, and a wrong one, such as a briefing for a cancelled call, does
+  little harm.
+- `discord.ops`, a post to the internal #agent-ops channel that pings maintainers or
+  TSC members, becomes `auto` too: 58 of 59 in the same period were approved as
+  written, and the one rejection was about who was tagged. It's posted without a card
+  unless Ada asked (her posts stay cards, under rule 1), someone named on their own
+  can't be pinged (a team's members without a Discord id are normal), the text looks
+  unfinished, or the agent has posted 5 times in the last 24 hours.
+- Not chosen: keeping the card and making only the briefing automatic, which would need
+  a rule naming one agent and one recipient; and lowering the kind's risk so maintainers
+  could approve it, which still waits on a person for a message only the owner's
+  colleagues receive.
