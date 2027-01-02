@@ -1237,3 +1237,38 @@ describe("manifest paths and the PR query", () => {
     expect(query).toContain("author { login __typename }");
   });
 });
+
+describe("refreshing the dependency graph on a push (decision 102)", () => {
+  const push = (o: { ref?: string; modified?: string[]; added?: string[]; full?: string } = {}) => ({
+    ref: o.ref ?? "refs/heads/main",
+    after: "abc123",
+    repository: { ...repo(o.full), default_branch: "main" },
+    sender: { login: "samlee", type: "User" },
+    commits: [{ added: o.added ?? [], modified: o.modified ?? [], removed: [] }],
+  });
+  const withTree = () => {
+    const gh = fakeGitHub();
+    gh.defaultHead = async () => ({ branch: "main", sha: "abc123" });
+    gh.trees["accordproject/concerto@abc123"] = ["packages/x/package.json"];
+    gh.fileContents["accordproject/concerto@abc123:packages/x/package.json"] = '{"name":"x","dependencies":{"@accordproject/concerto-core":"^5.0.0"}}';
+    return gh;
+  };
+
+  it("turns a push to the default branch that touches a package.json into a refresh", async () => {
+    const { ctx } = setup(withTree());
+    const [n] = await normalise(ctx, "push", "d-p1", push({ modified: ["packages/x/package.json"] }));
+    expect(n.event).toMatchObject({ target: "accordproject/concerto", event: "push", detail: "abc123" });
+    await apply(ctx, "push", push({ added: ["packages/x/package.json"] }));
+    const { deps } = await ctx.db.allManifests();
+    expect(deps.map((d) => [d.repo, d.dep])).toEqual([["accordproject/concerto", "@accordproject/concerto-core"]]);
+  });
+
+  it("ignores a push to another branch, one touching only other files, and repos out of scope", async () => {
+    const { ctx } = setup(withTree());
+    for (const p of [push({ ref: "refs/heads/feature", modified: ["package.json"] }), push({ modified: ["src/index.ts"] }), push({ modified: ["package.json"], full: "someone/else" })]) {
+      expect(await normalise(ctx, "push", crypto.randomUUID(), p)).toEqual([]);
+    }
+    await apply(ctx, "push", push({ modified: ["src/index.ts"] }));
+    expect((await ctx.db.allManifests()).manifests).toEqual([]);
+  });
+});

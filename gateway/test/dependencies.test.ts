@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Db } from "../src/db";
-import { makeTestCtx, memoryD1 } from "./helpers";
+import { NETWORK, fakeGitHub, fakeNpm, makeTestCtx, memoryD1 } from "./helpers";
+import { parseManifest, refreshDue, refreshRepo } from "../src/dependencies";
 import { NpmRegistry } from "../src/npm";
 import { bumpSize, latestStable, parseVersion, satisfies } from "../src/semver";
 
@@ -186,5 +187,105 @@ describe("dependency storage", () => {
     expect((await ctx.db.openMaintainerOnly(3)).map((d) => d.id)).toEqual([old.id]);
     await ctx.db.setOwnerNotified(old.id);
     expect(await ctx.db.openMaintainerOnly(3)).toEqual([]);
+  });
+});
+
+describe("refreshing the dependency graph (decision 102)", () => {
+  const REPO = { owner: "accordproject", repo: "template-engine" };
+  const ENGINE = JSON.stringify({ name: "@accordproject/template-engine", version: "5.4.0", dependencies: { "@accordproject/concerto-core": "^5.0.0", lodash: "4.17.21" } });
+  const PKG_A = JSON.stringify({ name: "a", private: true, devDependencies: { "@accordproject/concerto-cto": "^5.0.0" } });
+  function setup(over: { network?: object; gh?: ReturnType<typeof fakeGitHub> } = {}) {
+    const gh = over.gh ?? fakeGitHub();
+    gh.trees["accordproject/template-engine@h1"] = ["package.json", "packages/a/package.json", "packages/bad/package.json"];
+    gh.fileContents["accordproject/template-engine@h1:package.json"] = ENGINE;
+    gh.fileContents["accordproject/template-engine@h1:packages/a/package.json"] = PKG_A;
+    gh.fileContents["accordproject/template-engine@h1:packages/bad/package.json"] = '{"name": "x",}';
+    gh.defaultHead = async () => ({ branch: "main", sha: "h1" });
+    const npm = fakeNpm({
+      "@accordproject/template-engine": ["5.4.0", "5.5.0-beta.1"],
+      "@accordproject/concerto-core": ["5.0.0", "5.2.1", "6.0.0-beta.1"],
+      "@accordproject/concerto-cto": ["5.1.0"],
+    });
+    const t = makeTestCtx({ github: async () => gh as never, npm: npm as never, network: { ...NETWORK, repos: ["accordproject/template-engine", "accordproject/concerto"], ...over.network } });
+    return { ...t, gh, npm };
+  }
+
+  it("parses a manifest, keeping only Accord Project dependencies", () => {
+    expect(parseManifest('\uFEFF{"name":"@accordproject/template-engine","version":"5.4.0","dependencies":{"@accordproject/concerto-core":"^5.0.0","lodash":"4.17.21"},"peerDependencies":{"@accordproject/concerto-cto":"^5.0.0"}}')).toEqual({
+      name: "@accordproject/template-engine",
+      version: "5.4.0",
+      private: false,
+      deps: [
+        { dep: "@accordproject/concerto-core", range: "^5.0.0", kind: "dependencies" },
+        { dep: "@accordproject/concerto-cto", range: "^5.0.0", kind: "peerDependencies" },
+      ],
+    });
+    expect(parseManifest('{"name": "x",}')).toBeNull();
+  });
+
+  it("refreshes a repo, skipping a manifest that won't parse", async () => {
+    const { ctx, npm } = setup();
+    expect(await refreshRepo(ctx, REPO)).toEqual({ manifests: 2, skipped: ["packages/bad/package.json"] });
+    const { manifests, deps } = await ctx.db.allManifests();
+    expect(manifests.map((m) => [m.repo, m.path, m.sha, m.name, m.private])).toEqual([
+      ["accordproject/template-engine", "package.json", "h1", "@accordproject/template-engine", 0],
+      ["accordproject/template-engine", "packages/a/package.json", "h1", "a", 1],
+    ]);
+    expect(deps.map((d) => [d.path, d.dep, d.kind])).toEqual([
+      ["package.json", "@accordproject/concerto-core", "dependencies"],
+      ["packages/a/package.json", "@accordproject/concerto-cto", "devDependencies"],
+    ]);
+    expect(Object.fromEntries((await (ctx.db as any).db.prepare("SELECT name, latest FROM npm_packages").all()).results.map((r: any) => [r.name, r.latest]))).toEqual({
+      "@accordproject/template-engine": "5.4.0",
+      "@accordproject/concerto-core": "5.2.1",
+      "@accordproject/concerto-cto": "5.1.0",
+    });
+    expect([...npm.calls].sort()).toEqual(["@accordproject/concerto-core", "@accordproject/concerto-cto", "@accordproject/template-engine"]);
+    const audit = await (ctx.db as any).db.prepare("SELECT detail FROM audit WHERE event_type = 'gateway.deps_refreshed'").all();
+    expect(JSON.parse(audit.results[0].detail)).toEqual({ repo: "accordproject/template-engine", sha: "h1", manifests: 2, skipped: ["packages/bad/package.json"] });
+  });
+
+  it("keeps the old rows when a read fails part-way", async () => {
+    const { ctx, gh } = setup();
+    await refreshRepo(ctx, REPO);
+    gh.defaultHead = async () => ({ branch: "main", sha: "h2" });
+    gh.trees["accordproject/template-engine@h2"] = ["package.json"];
+    gh.fileText = async () => {
+      throw new Error("boom");
+    };
+    await expect(refreshRepo(ctx, REPO)).rejects.toThrow("boom");
+    expect((await ctx.db.allManifests()).manifests.map((m) => m.sha)).toEqual(["h1", "h1"]);
+  });
+
+  it("refreshes one stale repo per run, and gives its claim back when out of subrequests", async () => {
+    const { ctx, gh } = setup();
+    const now = new Date();
+    await refreshDue(ctx, now);
+    const audits = async () => (await (ctx.db as any).db.prepare("SELECT detail FROM audit WHERE event_type = 'gateway.deps_refreshed'").all()).results.map((r: any) => JSON.parse(r.detail).repo);
+    expect(await audits()).toEqual(["accordproject/template-engine"]);
+    // The second run takes the other repo (nothing to read there), not the same one again.
+    await refreshDue(ctx, now);
+    expect(await audits()).toEqual(["accordproject/template-engine", "accordproject/concerto"]);
+    await refreshDue(ctx, now);
+    expect((await audits()).length).toBe(2);
+
+    const t = setup();
+    t.gh.manifestPaths = async () => {
+      throw new Error("Too many subrequests");
+    };
+    await refreshDue(t.ctx, now);
+    expect(await t.ctx.db.claimEvent(`deps-refresh:${now.toISOString().slice(0, 10)}:accordproject/template-engine`)).toBe(true);
+    void gh;
+  });
+
+  it("leaves a repo alone until its manifests are a day old", async () => {
+    const { ctx } = setup({ network: { repos: ["accordproject/template-engine"] } });
+    await refreshDue(ctx, new Date());
+    await (ctx.db as any).db.prepare("UPDATE manifests SET refreshed_at = datetime('now', '-1 hour')").run();
+    await refreshDue(ctx, new Date(Date.now() + 60_000));
+    const n = async () => (await (ctx.db as any).db.prepare("SELECT COUNT(*) AS n FROM audit WHERE event_type = 'gateway.deps_refreshed'").first()).n;
+    expect(await n()).toBe(1);
+    await refreshDue(ctx, new Date(Date.now() + 25 * 3_600_000));
+    expect(await n()).toBe(2);
   });
 });

@@ -5,6 +5,7 @@
 // Events carry no rights (decision 33), and the gateway keeps no text from them.
 
 import { inScope, safeJson } from "./actions";
+import { refreshRepo } from "./dependencies";
 import { AgentUnavailable, refreshDecisionCard, startSession, taskModel } from "./agents";
 import { withdrawStaleApprovals } from "./autoApprove";
 import { outOfSubrequests, type Ctx } from "./context";
@@ -104,6 +105,17 @@ export async function normalise(ctx: Ctx, name: string, delivery: string, p: Pay
       if (action !== "published" || p.release?.draft || p.release?.prerelease || !RELEASE_TAG.test(tag)) return [];
       return [{ event: { delivery, target: full.toLowerCase(), event: name, action, actor, association: null, sha: null, detail: tag }, authorBot: false }];
     }
+    case "push": {
+      // Decision 102: a push to the default branch that touches a package.json refreshes the graph.
+      const branch = String(p.repository?.default_branch ?? "");
+      const sha = String(p.after ?? "");
+      if (!branch || p.ref !== `refs/heads/${branch}` || !sha) return [];
+      const touched = (p.commits ?? []).some((c: Payload) =>
+        [c?.added, c?.modified, c?.removed].some((l) => Array.isArray(l) && l.some((f) => /(^|\/)package\.json$/.test(String(f)))),
+      );
+      if (!touched) return [];
+      return [{ event: { delivery, target: full.toLowerCase(), event: name, action: "", actor, association: null, sha: null, detail: sha }, authorBot: false }];
+    }
     default:
       return [];
   }
@@ -167,6 +179,9 @@ export async function applyEvent(ctx: Ctx, n: Normalised): Promise<void> {
       case "pull_request_review_thread.resolved":
       case "pull_request_review_thread.unresolved":
         await onPrMoved(ctx, e.target);
+        break;
+      case "push.":
+        await refreshRepo(ctx, parseTarget(e.target) as RepoRef);
         break;
       case "release.published":
         // Once per tag: the wake's sha column holds the tag.
