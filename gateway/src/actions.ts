@@ -541,11 +541,8 @@ const githubApproveCi: ActionSpec = {
 
 // ---- failed CI on tracked PRs (decision 63) ------------------------------------------
 
-/** Dependency manifests and lock files: a fix may change them only on a dependency bot's PR. */
+/** Dependency manifests and lock files: a fix may not change them, on any PR (decision 102). */
 export const DEPENDENCY_FILE = /(^|\/)(package(-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|go\.(mod|sum)|Cargo\.(toml|lock)|pom\.xml|requirements[^/]*\.txt|poetry\.lock|pyproject\.toml|setup\.(py|cfg)|Pipfile(\.lock)?|build\.gradle(\.kts)?|Gemfile(\.lock)?)$/;
-/** The bots whose PRs change dependencies, by their REST login. Any other App, release-please say, is not one. */
-const DEPENDENCY_BOTS = ["dependabot[bot]", "renovate[bot]"];
-export const isDependencyBot = (user: { login: string; type: string } | null | undefined) => user?.type === "Bot" && DEPENDENCY_BOTS.includes(user.login.toLowerCase());
 const FIX_LIMITS = { files: 20, chars: 300_000 };
 /** The most a fork's fix can be, posted as one comment for its author to apply. */
 export const COMMENT_MAX = 65_000;

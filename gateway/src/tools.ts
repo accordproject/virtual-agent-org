@@ -1,7 +1,7 @@
 // Handlers for the custom tools agents call. The gateway is the enforcement point:
 // it checks who may call what before doing anything.
 
-import { ActionInvalid, DEPENDENCY_FILE, actionRisk, isDependencyBot, releaseDraftCheck, safeJson, validateAction, type Normalised } from "./actions";
+import { ActionInvalid, DEPENDENCY_FILE, actionRisk, releaseDraftCheck, safeJson, validateAction, type Normalised } from "./actions";
 import { AgentUnavailable, postDecision, refreshDecisionCard, resendDecisionCard, sendAgentMessage, startSession, taskModel } from "./agents";
 import { PR_HISTORY, addMonths, communityStats, iso, startOfDay } from "./community";
 import { changeBudget, missingEvidence, proposalGuard, repeatEvidence, submitChange } from "./changes";
@@ -533,6 +533,7 @@ async function requestAction(ctx: Ctx, agent: string, sessionId: string, input: 
   if (member) rationale = `⚠ Prompted by ${member.name} (member) via ${member.platform}.\n\n${rationale}`;
   let risk = maxRisk(declared, actionRisk(ctx, kind, n));
   let reviewId: string | undefined;
+  let maintainersOnly = false;
   if (kind === "github.merge") {
     // Decision 35: the gateway checks the PR itself, and refuses rather than queue a merge that can't go ahead.
     const ref = prRef(ctx, n.target);
@@ -550,6 +551,8 @@ async function requestAction(ctx: Ctx, agent: string, sessionId: string, input: 
     const findings = review ? await ctx.db.reviewFindings(review.id) : [];
     rationale = `${rationale}\n\n${mergeCard(f, review, findings)}\n\nGateway checks at ${f.sha.slice(0, 7)} (${f.risk} risk: ${f.risk_reasons.join("; ")}):\n${checklist(checks)}`;
     reviewId = review?.id;
+    // Decision 102: a Dependabot bump of Accord Project packages goes to the maintainers first.
+    maintainersOnly = f.accord_bump;
   }
   if (kind === "github.rerun_ci" || kind === "github.fix_pr") {
     // Decision 63: only for PRs the network tracks, at the head that failed.
@@ -567,8 +570,8 @@ async function requestAction(ctx: Ctx, agent: string, sessionId: string, input: 
       // Whole files written for the task's head would undo commits made since.
       if (!f.sha.startsWith(fix.sha)) throw new ToolError(`Your task was for ${fix.sha.slice(0, 7)}, and the PR has moved on to ${f.sha.slice(0, 7)}. Stop: its CI runs again.`);
       const deps = (n.payload.files as { path: string }[]).map((x) => x.path).filter((p) => DEPENDENCY_FILE.test(p));
-      if (deps.length && !isDependencyBot((await (await ctx.github()).pull(ref)).user)) {
-        throw new ToolError(`Not queued: ${deps.join(", ")} ${deps.length > 1 ? "are dependency files" : "is a dependency file"}, which a fix may change only on a dependency bot's PR.`);
+      if (deps.length) {
+        throw new ToolError(`payload.files: a fix may not change dependency files (${deps.join(", ")}); say in your report what dependency change is needed (decision 102)`);
       }
     }
     // Decision 63: a re-run of failed jobs runs without Matt, once per head, on a tracked PR
@@ -609,6 +612,7 @@ async function requestAction(ctx: Ctx, agent: string, sessionId: string, input: 
     risk,
     payload: n.payload,
     session_id: sessionId,
+    maintainersOnly,
   });
   if (reviewId) await ctx.db.linkMerge(reviewId, d.id);
   const replaced = REPLACEABLE.includes(kind) ? await replaceOpen(ctx, d) : [];

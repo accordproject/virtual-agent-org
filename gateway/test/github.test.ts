@@ -685,17 +685,18 @@ describe("failed CI on tracked PRs (decision 63)", () => {
     expect([task?.kind, task?.review_target, task?.review_sha]).toEqual(["ci_fix", PR, HEAD]);
   });
 
-  it("takes github.fix_pr only from a ci_fix session for that PR, never under .github/, and dependency files only on a bot's PR", async () => {
+  it("takes github.fix_pr only from a ci_fix session for that PR, never under .github/, and never dependency files (decision 102)", async () => {
     const { ctx, gh } = setup(fakeGitHub(FAILED));
     const sid = await felixOn(ctx);
     await expect(handleTool(ctx, "felix", "sesn_other", "request_action", fix())).rejects.toThrow(/Fixes come from a ci_fix task for that PR/);
     await expect(handleTool(ctx, "felix", sid, "request_action", fix([{ path: ".github/workflows/ci.yml", content: "x" }]))).rejects.toThrow(/anything under .github\/ is the maintainers'/);
-    await expect(handleTool(ctx, "felix", sid, "request_action", fix([{ path: "package-lock.json", content: "{}" }]))).rejects.toThrow(/only on a dependency bot's PR/);
-    await expect(handleTool(ctx, "felix", sid, "request_action", fix([{ path: "pyproject.toml", content: "x" }]))).rejects.toThrow(/only on a dependency bot's PR/);
-    gh.pr.author = "release-please[bot]";
-    await expect(handleTool(ctx, "felix", sid, "request_action", fix([{ path: "package.json", content: "{}" }]))).rejects.toThrow(/only on a dependency bot's PR/);
+    const refused = /payload\.files: a fix may not change dependency files \(package-lock\.json\); say in your report what dependency change is needed \(decision 102\)/;
+    await expect(handleTool(ctx, "felix", sid, "request_action", fix([{ path: "package-lock.json", content: "{}" }]))).rejects.toThrow(refused);
+    await expect(handleTool(ctx, "felix", sid, "request_action", fix([{ path: "pyproject.toml", content: "x" }]))).rejects.toThrow(/may not change dependency files \(pyproject\.toml\)/);
     gh.pr.author = "dependabot[bot]";
-    expect(await handleTool(ctx, "felix", sid, "request_action", fix([{ path: "package-lock.json", content: "{}" }]))).toMatch(/^Queued as D-\d+/);
+    await expect(handleTool(ctx, "felix", sid, "request_action", fix([{ path: "package-lock.json", content: "{}" }]))).rejects.toThrow(refused);
+    await expect(handleTool(ctx, "felix", sid, "request_action", fix([{ path: "package.json", content: "{}" }, { path: "src/a.ts", content: "x" }]))).rejects.toThrow(/may not change dependency files \(package\.json\)/);
+    expect(await handleTool(ctx, "felix", sid, "request_action", fix([{ path: "src/a.ts", content: "x" }]))).toMatch(/^Queued as D-\d+/);
     await expect(handleTool(ctx, "felix", sid, "request_action", fix())).rejects.toThrow(/already asked for github.fix_pr at abcdef1/);
   });
 

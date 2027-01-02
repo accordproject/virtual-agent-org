@@ -6,7 +6,7 @@
 
 import { inScope, safeJson } from "./actions";
 import { refreshRepo } from "./dependencies";
-import { AgentUnavailable, refreshDecisionCard, startSession, taskModel } from "./agents";
+import { AgentUnavailable, ownerFallback, refreshDecisionCard, startSession, taskModel } from "./agents";
 import { withdrawStaleApprovals } from "./autoApprove";
 import { outOfSubrequests, type Ctx } from "./context";
 import { AFTER_RERUN, type DecidedBy, type GitHubEvent, type Wake } from "./db";
@@ -538,6 +538,11 @@ export function dailyCheckDue(timezone: string, now = new Date()): { date: strin
 export async function dailyCheck(ctx: Ctx, now = new Date()) {
   const { date, due } = dailyCheckDue(ctx.network.timezone, now);
   if (!due) return;
+  try {
+    await ownerFallback(ctx);
+  } catch (e) {
+    await ctx.db.audit({ agent: "gateway", event_type: "gateway.owner_fallback_error", detail: { error: String(e) } });
+  }
   const claimed = `github-daily:${date}:`;
   let budget = Math.min(DAILY_CHECK.perRun, DAILY_CHECK.total - (await ctx.db.countClaims(claimed)));
   // Once the day's allowance is used, the rest of the day's cron runs read nothing more.
