@@ -8,7 +8,7 @@ import { autoApproveCommand } from "../src/autoApprove";
 import { handleUpdate } from "../src/commands";
 import type { AutoApproveConfig, Person } from "../src/config";
 import type { Review } from "../src/db";
-import { APPROVAL_BODY, DEFAULT_REVIEW, autoApproveEligibility, autoApproveMode, factsFrom, parseAssessment, type Assessment, type Severity } from "../src/review";
+import { APPROVAL_BODY, DEFAULT_REVIEW, autoApproveEligibility, autoApproveMode, factsFrom, parseAssessment, parseFindings, type Assessment, type Severity } from "../src/review";
 import { HEAD, NETWORK, SAFE_WORKFLOW, fakeGitHub, makeTestCtx, type FakePr } from "./helpers";
 
 describe("parsing", () => {
@@ -1102,6 +1102,50 @@ describe("approving maintainers' low-risk PRs (decision 87)", () => {
       expect(await autoApproveCommand(ctx, "status")).toMatch(/not configured, so off everywhere\n- accordproject\/concerto: off/);
       expect(await autoApproveCommand(ctx, "on")).toMatch(/weren't paused\. Modes change only by a PR to config\/review.yaml/);
       expect(await autoApproveCommand(ctx, "shadow")).toBe("Usage: /autoapprove on|off|status");
+    });
+  });
+
+  describe("parseFindings line validation", () => {
+    const cfg = DEFAULT_REVIEW;
+    const files = ["src/parser.ts"];
+    const run = (input: unknown) => parseFindings(cfg, input, files, { limits: false });
+
+    it("accepts a valid positive integer line, and omitted or null line", () => {
+      const valid = run([{ path: "src/parser.ts", line: 12, severity: "nit", area: "tests", summary: "Add a test." }]);
+      expect(valid.errors).toEqual([]);
+      expect(valid.findings).toHaveLength(1);
+      expect(valid.findings[0].line).toBe(12);
+
+      const omitted = run([{ path: "src/parser.ts", severity: "nit", area: "tests", summary: "x" }]);
+      expect(omitted.errors).toEqual([]);
+      expect(omitted.findings[0].line).toBeNull();
+
+      const nulled = run([{ path: "src/parser.ts", line: null, severity: "nit", area: "tests", summary: "x" }]);
+      expect(nulled.errors).toEqual([]);
+      expect(nulled.findings[0].line).toBeNull();
+    });
+
+    it.each([
+      ["line: true is not coerced to 1", true],
+      ["line: false", false],
+      ["line: string number", "42"],
+      ["line: array", [1]],
+      ["line: object", { n: 1 }],
+    ])("rejects non-number %s", (_label, line) => {
+      const { findings, errors } = run([{ path: "src/parser.ts", line, severity: "nit", area: "tests", summary: "x" }]);
+      expect(errors).toContain("findings[0].line must be a positive whole number or null");
+      expect(findings[0].line).toBeNull();
+    });
+
+    it.each([
+      ["zero", 0],
+      ["negative", -1],
+      ["fraction", 1.5],
+      ["NaN", NaN],
+    ])("rejects invalid number %s", (_label, line) => {
+      const { findings, errors } = run([{ path: "src/parser.ts", line, severity: "nit", area: "tests", summary: "x" }]);
+      expect(errors).toContain("findings[0].line must be a positive whole number or null");
+      expect(findings[0].line).toBeNull();
     });
   });
 });

@@ -428,8 +428,11 @@ export function parseFindings(cfg: ReviewConfig, input: unknown, files: string[]
     if (summary.length > 1500) errors.push(`${at}.summary is over 1,500 characters`);
     const path = typeof f.path === "string" && f.path.trim() ? f.path.trim().replace(/^\/+/, "") : null;
     if (path && !known.has(path)) errors.push(`${at}.path ${path} is not a file this PR changes`);
-    const line = f.line === undefined || f.line === null ? null : Number(f.line);
-    if (line !== null && !(Number.isInteger(line) && line > 0)) errors.push(`${at}.line must be a positive whole number or null`);
+    let line: number | null = null;
+    if (f.line !== undefined && f.line !== null) {
+      if (typeof f.line === "number" && Number.isInteger(f.line) && f.line > 0) line = f.line;
+      else errors.push(`${at}.line must be a positive whole number or null`);
+    }
     if (line !== null && !path) errors.push(`${at} has a line but no path`);
     const confidence = f.confidence === "high" || f.confidence === "medium" ? f.confidence : undefined;
     findings.push({ path, line, severity, area, summary, ...(confidence ? { confidence } : {}) });
