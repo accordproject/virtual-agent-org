@@ -4,6 +4,7 @@ import { DiscordBot } from "./discordBot";
 import type { Env } from "./env";
 import { GitHub } from "./github";
 import { ManagedClient } from "./managed";
+import { NpmRegistry } from "./npm";
 import { withPeopleIds } from "./people";
 import { Telegram } from "./telegram";
 import { Vimeo } from "./vimeo";
@@ -26,6 +27,8 @@ export interface Ctx {
   discordOps: { configured: boolean; post: (text: string, mentionIds: string[]) => Promise<number> };
   /** Vimeo client; throws if the token isn't set. */
   vimeo: () => Vimeo;
+  /** The public npm registry, for the versions a package has published. */
+  npm: NpmRegistry;
   dryRun: boolean;
 }
 
@@ -60,6 +63,7 @@ export function makeCtx(env: Env, overrides: Partial<Ctx> = {}): Ctx {
       if (!env.VIMEO_ACCESS_TOKEN) throw new Error("VIMEO_ACCESS_TOKEN is not set in the gateway");
       return new Vimeo(env.VIMEO_ACCESS_TOKEN);
     },
+    npm: new NpmRegistry(),
     dryRun: env.DRY_RUN !== "false",
     ...overrides,
   };

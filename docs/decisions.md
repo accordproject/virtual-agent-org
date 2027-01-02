@@ -1436,3 +1436,49 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
 - Not chosen: a gateway that fills the template's slots in code, which was fixed to a
   set layout and needed a deck format of its own; and writing to the org's Google Drive,
   which needs a credential for a shared account.
+
+**102. Dependency upgrades across the stack** · RESOLVED
+
+- In-scope repos now depend on each other's releases (concerto, then concerto-codegen
+  and markdown-transform, then template-engine, then template-playground), and nothing
+  moved a release up the stack. Design:
+  `docs/superpowers/specs/2027-01-02-dependency-upgrades-design.md`.
+- Dependabot opens the bump PRs. Each in-scope repo that uses an `@accordproject`
+  package gets a `dependabot.yml` that watches only `@accordproject/*`, daily, as one
+  grouped PR. GitHub generates the lockfile; an agent never writes one. Not chosen:
+  Felix writing the files (an agent-written lockfile nobody can read), or a workflow in
+  each repo regenerating the lockfile.
+- The gateway keeps the dependency graph live in D1. It builds it from every
+  `package.json` on each in-scope repo's default branch, and refreshes it on push,
+  on release and in the daily check. A read-only `dependency_graph` tool serves Felix,
+  Ada and Vera. Not chosen: a generated config file, which would churn with every bump,
+  or Felix working the graph out each run.
+- Risk exception: a PR by Dependabot on its `@accordproject` group branch
+  (`dependabot/npm_and_yarn/accordproject-…`) that changes only `package.json` and npm
+  lockfiles, and whose manifests change nothing but the version values of existing
+  `@accordproject/*` dependencies, is medium rather than high, so a maintainer of the
+  repo can approve it (decision 89). `.github/`, `.devcontainer/` and `.husky/` still
+  give high, and so does anything else.
+- A bump that carries a fix from Felix stays high, and only the owner approves its
+  merge. `github.fix_pr` refuses dependency files on every PR; the earlier allowance
+  for dependency bots' PRs is removed.
+- Graph rules: a repo's packages are its non-private `@accordproject/*` manifests, and
+  manifests under `test`, `tests`, `e2e`, `__fixtures__`, `fixtures` or `examples` are
+  ignored. A repo's own pins between its packages are not "behind". A repo never read
+  makes `refreshed_oldest` null and is listed as `unread`.
+- Linking: only the Dependabot group PR is linked, to every upgrade that is not failed
+  on npm and is open or finished in the last 14 days, since an upgrade inside the
+  current range finishes before Dependabot's PR exists. The `release_after_bump` wake
+  is queued only when the merged PR changed a `package.json`. A failing PR whose checks
+  pass goes back to open.
+- A release still starts an upgrade when the graph refresh fails, using the stored
+  graph; with no stored packages for the repo it is audited as failed to start.
+- Qualifying bump cards go to the repo's maintainers only. They go to the owner at once
+  if no maintainer can decide, or after three days undecided.
+- When a bump breaks CI and a small fix won't do, Felix writes a plan and requests a
+  `github.issue` (new, medium, which upstream maintainers may approve) in the upstream
+  repo, naming the affected repos' maintainer teams. Maintainers, not the owner, decide
+  the approach.
+- Felix's release run treats a merged `@accordproject` bump as releasable (patch, or
+  minor across an upstream major). A merged bump in a repo with in-scope dependants
+  queues a prompt `release_after_bump` wake.

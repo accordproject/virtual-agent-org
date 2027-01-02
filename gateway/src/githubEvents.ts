@@ -5,13 +5,14 @@
 // Events carry no rights (decision 33), and the gateway keeps no text from them.
 
 import { inScope, safeJson } from "./actions";
-import { AgentUnavailable, refreshDecisionCard, startSession, taskModel } from "./agents";
+import { dependants, linkBumpPr, loadGraph, refreshRepo, startUpgrade } from "./dependencies";
+import { AgentUnavailable, ownerFallback, refreshDecisionCard, startSession, taskModel } from "./agents";
 import { withdrawStaleApprovals } from "./autoApprove";
 import { outOfSubrequests, type Ctx } from "./context";
 import { AFTER_RERUN, type DecidedBy, type GitHubEvent, type Wake } from "./db";
 import { parseTarget, type RepoRef } from "./github";
 import { noteAuthFailure } from "./health";
-import { FIRST_TIME, checklist, failed, mergeChecks, prFacts, type PrFacts } from "./review";
+import { ACCORD_BUMP_BRANCH, FIRST_TIME, checklist, failed, mergeChecks, prFacts, type PrFacts } from "./review";
 
 /** Decision kinds about one PR or issue that closing it makes pointless. */
 export const ENDED_BY_CLOSE = ["github.merge", "github.close", "github.approve_ci", "github.comment", "github.first_response", "github.rerun_ci", "github.fix_pr"];
@@ -49,6 +50,8 @@ type Payload = Record<string, any>;
 export interface Normalised {
   event: GitHubEvent;
   authorBot: boolean;
+  /** A pull request's head branch, for the upgrade link. */
+  headRef?: string;
 }
 
 const PR_ACTIONS = ["opened", "synchronize", "closed", "reopened", "ready_for_review", "converted_to_draft"];
@@ -64,10 +67,11 @@ export async function normalise(ctx: Ctx, name: string, delivery: string, p: Pay
   if (!repo || !inScope(ctx, repo)) return [];
   const action = String(p.action ?? "");
   const actor = p.sender?.login ? String(p.sender.login) : null;
-  const one = (number: number, e: Partial<GitHubEvent>, authorBot = false): Normalised[] => [
+  const one = (number: number, e: Partial<GitHubEvent>, authorBot = false, headRef?: string): Normalised[] => [
     {
       event: { delivery, target: `${full}#${number}`.toLowerCase(), event: name, action, actor, association: null, sha: null, detail: null, ...e },
       authorBot,
+      ...(headRef ? { headRef } : {}),
     },
   ];
   const pr = p.pull_request;
@@ -78,6 +82,7 @@ export async function normalise(ctx: Ctx, name: string, delivery: string, p: Pay
         pr.number,
         { sha: pr.head?.sha ?? null, association: pr.author_association ?? null, detail: action === "closed" ? (pr.merged ? "merged" : "closed") : null },
         isBot(pr.user),
+        typeof pr.head?.ref === "string" ? pr.head.ref : undefined,
       );
     case "pull_request_review":
       if (!pr?.number || !["submitted", "dismissed"].includes(action)) return [];
@@ -104,6 +109,17 @@ export async function normalise(ctx: Ctx, name: string, delivery: string, p: Pay
       if (action !== "published" || p.release?.draft || p.release?.prerelease || !RELEASE_TAG.test(tag)) return [];
       return [{ event: { delivery, target: full.toLowerCase(), event: name, action, actor, association: null, sha: null, detail: tag }, authorBot: false }];
     }
+    case "push": {
+      // Decision 102: a push to the default branch that touches a package.json refreshes the graph.
+      const branch = String(p.repository?.default_branch ?? "");
+      const sha = String(p.after ?? "");
+      if (!branch || p.ref !== `refs/heads/${branch}` || !sha) return [];
+      const touched = (p.commits ?? []).some((c: Payload) =>
+        [c?.added, c?.modified, c?.removed].some((l) => Array.isArray(l) && l.some((f) => /(^|\/)package\.json$/.test(String(f)))),
+      );
+      if (!touched) return [];
+      return [{ event: { delivery, target: full.toLowerCase(), event: name, action: "", actor, association: null, sha: null, detail: sha }, authorBot: false }];
+    }
     default:
       return [];
   }
@@ -120,6 +136,15 @@ async function runPulls(ctx: Ctx, repo: RepoRef, run: Payload, repoId?: number):
   if (!run.head_sha) return [];
   const open = await (await ctx.github()).openPulls(repo);
   return open.filter((x) => x.headRefOid === run.head_sha).map((x) => x.number);
+}
+
+/** Runs upgrade bookkeeping so a failure is audited and never stops the handling around it. */
+async function safely(ctx: Ctx, label: string, fn: () => Promise<unknown>) {
+  try {
+    await fn();
+  } catch (err) {
+    await ctx.db.audit({ event_type: `gateway.${label}_error`, detail: { error: err instanceof Error ? err.message : String(err) } }).catch(() => undefined);
+  }
 }
 
 /** Records one event and applies it. Never throws: a failure is audited, and the daily check catches up. */
@@ -150,6 +175,7 @@ export async function applyEvent(ctx: Ctx, n: Normalised): Promise<void> {
       case "pull_request.opened":
       case "pull_request.reopened":
       case "pull_request.ready_for_review":
+        if (e.action === "opened" && n.authorBot && e.actor === "dependabot[bot]" && n.headRef?.startsWith(ACCORD_BUMP_BRANCH)) await safely(ctx, "upgrade_link", () => linkBumpPr(ctx, e.target));
         await queueReview(ctx, e.target, e.sha!, REVIEW_DELAY);
         if (e.action === "opened" && first) await queueFirstResponse(ctx, e.target);
         break;
@@ -157,9 +183,15 @@ export async function applyEvent(ctx: Ctx, n: Normalised): Promise<void> {
         if (first) await queueFirstResponse(ctx, e.target);
         break;
       case "workflow_run.completed":
-        if (e.detail === "success") await queueReview(ctx, e.target, e.sha!, 0);
+        if (e.detail === "success") {
+          await queueReview(ctx, e.target, e.sha!, 0);
+          await safely(ctx, "upgrade_pr_state", () => ctx.db.setUpgradePrOpen(e.target));
+        }
         // Decision 63: a tracked PR's failed run gets Mira's diagnosis once its head's runs finish.
-        if (["failure", "timed_out"].includes(e.detail ?? "")) await queueCiFailed(ctx, e.target, e.sha!);
+        if (["failure", "timed_out"].includes(e.detail ?? "")) {
+          await queueCiFailed(ctx, e.target, e.sha!);
+          await safely(ctx, "upgrade_pr_state", () => ctx.db.setUpgradePrFailing(e.target));
+        }
         await onPrMoved(ctx, e.target);
         break;
       case "pull_request_review.submitted":
@@ -168,12 +200,16 @@ export async function applyEvent(ctx: Ctx, n: Normalised): Promise<void> {
       case "pull_request_review_thread.unresolved":
         await onPrMoved(ctx, e.target);
         break;
+      case "push.":
+        await refreshRepo(ctx, parseTarget(e.target) as RepoRef);
+        break;
       case "release.published":
         // Once per tag: the wake's sha column holds the tag.
         await ctx.db.queueWake({ trigger: "release_announce", target: e.target, sha: e.detail!, agent: "felix", delayMinutes: ANNOUNCE_DELAY });
+        await safely(ctx, "upgrade_start", () => startUpgrade(ctx, parseTarget(e.target) as RepoRef, e.detail!));
         break;
     }
-    await ctx.db.audit({ event_type: `github.${e.event}.${e.action}`, detail: { target: e.target, delivery: e.delivery, ...(e.detail ? { detail: e.detail } : {}) } });
+    await ctx.db.audit({ event_type: e.action ? `github.${e.event}.${e.action}` : `github.${e.event}`, detail: { target: e.target, delivery: e.delivery, ...(e.detail ? { detail: e.detail } : {}) } });
   } catch (err) {
     await ctx.db
       .audit({ event_type: "gateway.github_event_error", detail: { target: e.target, event: `${e.event}.${e.action}`, error: err instanceof Error ? err.message : String(err) } })
@@ -201,6 +237,24 @@ export async function onClosed(ctx: Ctx, target: string, how: "merged" | "closed
   const review = await ctx.db.latestReview(target);
   if (review && !review.outcome) await ctx.db.setReviewOutcome(target, how, `${how} on GitHub${by}`);
   await ctx.db.dropWakesFor(target, `${how} on GitHub`);
+  await safely(ctx, "upgrade_pr_state", () => ctx.db.setUpgradePrState(target, how === "merged" ? "merged" : "closed"));
+  if (how === "merged") await safely(ctx, "upgrade_release", () => queueReleaseAfterBump(ctx, target));
+}
+
+/**
+ * Decision 102: a merged linked bump in a repo that others in scope depend on wakes Felix to
+ * release it. The day is the wake's sha, so it is once per repo per day (UTC).
+ */
+async function queueReleaseAfterBump(ctx: Ctx, target: string) {
+  if (!(await ctx.db.isUpgradePr(target))) return;
+  const ref = parseTarget(target);
+  if (!ref) return;
+  const repo = `${ref.owner}/${ref.repo}`;
+  if (!dependants(await loadGraph(ctx), repo).length) return;
+  // A lockfile-only bump changes nothing a release would ship.
+  const files = await (await ctx.github()).pullFiles(ref as Required<RepoRef>);
+  if (!files.some((f) => /(^|\/)package\.json$/.test(f))) return;
+  await ctx.db.queueWake({ trigger: "release_after_bump", target: repo, sha: new Date().toISOString().slice(0, 10), agent: "felix" });
 }
 
 /** New commits: decisions made for an older head lapse, since the gateway's head check would refuse them. */
@@ -325,6 +379,7 @@ async function drop(ctx: Ctx, w: Wake, why: string) {
 
 /** Whether the wake still applies, by the PR as it is now. */
 async function recheck(ctx: Ctx, w: Wake): Promise<Verdict> {
+  if (w.trigger === "release_after_bump") return { go: true };
   if (w.trigger === "release_announce") {
     // Decision 97: announce only a release that is still published, and stable.
     const rel = await (await ctx.github()).releaseByTag(parseTarget(w.target)!, w.sha);
@@ -396,7 +451,7 @@ async function start(ctx: Ctx, w: Wake, budgetCents: number, f?: PrFacts) {
     // A review wake runs as Mira's review task and a first response as her triage task
     // (decision 65); a failed-CI diagnosis runs on her default model and effort. Felix's
     // release announcement runs as his announce task (decision 97).
-    const task = ({ review: "review", first_response: "triage", release_announce: "announce" } as Partial<Record<Wake["trigger"], string>>)[w.trigger];
+    const task = ({ review: "review", first_response: "triage", release_announce: "announce", release_after_bump: "release" } as Partial<Record<Wake["trigger"], string>>)[w.trigger];
     const model = task ? taskModel(ctx, w.agent, task) : undefined;
     sessionId = await startSession(ctx, w.agent, wakePrompt(w), "github", "schedule", { budgetCents, ...(model ? { model } : {}) });
   }
@@ -413,6 +468,12 @@ export function wakePrompt(w: Pick<Wake, "trigger" | "target" | "sha"> & { note?
     return [
       `GitHub wake: release ${w.sha} of ${w.target} was published.`,
       'Follow "Announcing a published release" in your instructions, for this release only. Then end the session.',
+    ].join("\n");
+  }
+  if (w.trigger === "release_after_bump") {
+    return [
+      `GitHub wake: an @accordproject dependency bump merged in ${w.target}, which other repos in scope depend on.`,
+      'Follow "Releasing after a dependency bump" in your instructions, for this repo only. Then end the session.',
     ].join("\n");
   }
   if (w.trigger === "review") {
@@ -510,6 +571,13 @@ export function localClock(timezone: string, now = new Date()): { date: string; 
 export function dailyCheckDue(timezone: string, now = new Date()): { date: string; due: boolean } {
   const { date, minutes } = localClock(timezone, now);
   return { date, due: minutes >= 5 * 60 + 30 };
+}
+
+/** Runs ownerFallback once per local day, from the first cron run after 05:30. */
+export async function ownerFallbackDaily(ctx: Ctx, now = new Date()): Promise<number> {
+  const { date, due } = dailyCheckDue(ctx.network.timezone, now);
+  if (!due || !(await ctx.db.claimEvent(`owner-fallback:${date}`))) return 0;
+  return ownerFallback(ctx);
 }
 
 /**

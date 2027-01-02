@@ -63,6 +63,7 @@ agents:
     effort: high                               # builds and tests fixes, like Mandla
     tasks:
       announce: { tier: standard, effort: low }  # a release's Discord announcement, from its notes (decision 97)
+      release: { tier: standard, effort: medium }  # a release after a dependency bump merges (decision 102)
   nell:
     default: standard
     effort: medium

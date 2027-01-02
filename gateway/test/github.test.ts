@@ -21,14 +21,16 @@ import {
   dispatchWakes,
   localClock,
   normalise,
+  onClosed,
   REVIEW_DELAY,
   triageCheck,
   triagePrompt,
 } from "../src/githubEvents";
+import { refreshRepo } from "../src/dependencies";
 import worker from "../src/index";
 import { handleTool } from "../src/tools";
 import { verifyGitHub } from "../src/webhookVerify";
-import { APPROVAL_BODY } from "../src/review";
+import { ACCORD_BUMP_BRANCH, APPROVAL_BODY } from "../src/review";
 import { HEAD, NETWORK, fakeGitHub, makeTestCtx, memoryD1 } from "./helpers";
 
 const SECRET = "gh-webhook-secret";
@@ -41,6 +43,7 @@ const WAKES = {
   ci_failed: { daily: 6, budget_cents: 50 },
   ci_fix: { daily: 3, budget_cents: 200 },
   release_announce: { daily: 6, budget_cents: 50 },
+  release_after_bump: { daily: 5, budget_cents: 100 },
 };
 
 async function sign(body: string, secret = SECRET) {
@@ -685,17 +688,18 @@ describe("failed CI on tracked PRs (decision 63)", () => {
     expect([task?.kind, task?.review_target, task?.review_sha]).toEqual(["ci_fix", PR, HEAD]);
   });
 
-  it("takes github.fix_pr only from a ci_fix session for that PR, never under .github/, and dependency files only on a bot's PR", async () => {
+  it("takes github.fix_pr only from a ci_fix session for that PR, never under .github/, and never dependency files (decision 102)", async () => {
     const { ctx, gh } = setup(fakeGitHub(FAILED));
     const sid = await felixOn(ctx);
     await expect(handleTool(ctx, "felix", "sesn_other", "request_action", fix())).rejects.toThrow(/Fixes come from a ci_fix task for that PR/);
     await expect(handleTool(ctx, "felix", sid, "request_action", fix([{ path: ".github/workflows/ci.yml", content: "x" }]))).rejects.toThrow(/anything under .github\/ is the maintainers'/);
-    await expect(handleTool(ctx, "felix", sid, "request_action", fix([{ path: "package-lock.json", content: "{}" }]))).rejects.toThrow(/only on a dependency bot's PR/);
-    await expect(handleTool(ctx, "felix", sid, "request_action", fix([{ path: "pyproject.toml", content: "x" }]))).rejects.toThrow(/only on a dependency bot's PR/);
-    gh.pr.author = "release-please[bot]";
-    await expect(handleTool(ctx, "felix", sid, "request_action", fix([{ path: "package.json", content: "{}" }]))).rejects.toThrow(/only on a dependency bot's PR/);
+    const refused = /payload\.files: a fix may not change dependency files \(package-lock\.json\); say in your report what dependency change is needed \(decision 102\)/;
+    await expect(handleTool(ctx, "felix", sid, "request_action", fix([{ path: "package-lock.json", content: "{}" }]))).rejects.toThrow(refused);
+    await expect(handleTool(ctx, "felix", sid, "request_action", fix([{ path: "pyproject.toml", content: "x" }]))).rejects.toThrow(/may not change dependency files \(pyproject\.toml\)/);
     gh.pr.author = "dependabot[bot]";
-    expect(await handleTool(ctx, "felix", sid, "request_action", fix([{ path: "package-lock.json", content: "{}" }]))).toMatch(/^Queued as D-\d+/);
+    await expect(handleTool(ctx, "felix", sid, "request_action", fix([{ path: "package-lock.json", content: "{}" }]))).rejects.toThrow(refused);
+    await expect(handleTool(ctx, "felix", sid, "request_action", fix([{ path: "package.json", content: "{}" }, { path: "src/a.ts", content: "x" }]))).rejects.toThrow(/may not change dependency files \(package\.json\)/);
+    expect(await handleTool(ctx, "felix", sid, "request_action", fix([{ path: "src/a.ts", content: "x" }]))).toMatch(/^Queued as D-\d+/);
     await expect(handleTool(ctx, "felix", sid, "request_action", fix())).rejects.toThrow(/already asked for github.fix_pr at abcdef1/);
   });
 
@@ -1199,5 +1203,304 @@ describe("announcing published releases (decision 97)", () => {
     const id = out.match(/D-\d+/)![0];
     expect((await ctx.db.getDecision(id))?.status).toBe("open");
     expect(fakes.discord).toEqual([]);
+  });
+});
+
+describe("manifest paths and the PR query", () => {
+  const R = { owner: "accordproject", repo: "concerto" };
+  const tree = (truncated: boolean) =>
+    (async () =>
+      new Response(
+        JSON.stringify({
+          truncated,
+          tree: [
+            { path: "package.json", type: "blob" },
+            { path: "packages/a/package.json", type: "blob" },
+            { path: "node_modules/x/package.json", type: "blob" },
+            { path: "docs/package.json.txt", type: "blob" },
+            { path: "packages", type: "tree" },
+          ],
+        }),
+        { status: 200 },
+      )) as unknown as typeof fetch;
+
+  it("lists package.json paths outside node_modules and refuses a truncated tree", async () => {
+    expect(await new GitHub("t", tree(false)).manifestPaths(R, "abc")).toEqual(["package.json", "packages/a/package.json"]);
+    await expect(new GitHub("t", tree(true)).manifestPaths(R, "abc")).rejects.toThrow(/truncated/);
+  });
+
+  it("asks for baseRefOid and the author's __typename", async () => {
+    const bodies: string[] = [];
+    const fetchImpl = (async (_u: string, init: any) => {
+      bodies.push(init.body);
+      return new Response(JSON.stringify({ data: { repository: { pullRequest: {} } } }), { status: 200 });
+    }) as unknown as typeof fetch;
+    await new GitHub("t", fetchImpl).prDetail({ ...R, number: 1 });
+    const query = JSON.parse(bodies[0]).query as string;
+    expect(query).toContain("baseRefOid");
+    expect(query).toContain("author { login __typename }");
+  });
+});
+
+describe("issues through the real client", () => {
+  const R = { owner: "o", repo: "r" };
+  it("createIssue posts the title and body to the repo's issues", async () => {
+    const calls: { url: string; method: string; body: any }[] = [];
+    const fetchImpl = (async (url: string, init: any) => {
+      calls.push({ url, method: init.method, body: JSON.parse(init.body) });
+      return new Response(JSON.stringify({ number: 7, html_url: "https://github.com/o/r/issues/7" }), { status: 201 });
+    }) as unknown as typeof fetch;
+    expect(await new GitHub("t", fetchImpl).createIssue(R, "A title", "A body")).toEqual({ number: 7, html_url: "https://github.com/o/r/issues/7" });
+    expect(calls).toEqual([{ url: "https://api.github.com/repos/o/r/issues", method: "POST", body: { title: "A title", body: "A body" } }]);
+  });
+
+  it("issueState reads the issue's state from the issues endpoint", async () => {
+    const urls: string[] = [];
+    const fetchImpl = (async (url: string) => {
+      urls.push(url);
+      return new Response(JSON.stringify({ state: "closed", user: { login: "bot" } }), { status: 200 });
+    }) as unknown as typeof fetch;
+    expect(await new GitHub("t", fetchImpl).issueState({ ...R, number: 7 })).toEqual({ state: "closed", pr: false, author: "bot" });
+    expect(urls).toEqual(["https://api.github.com/repos/o/r/issues/7"]);
+  });
+});
+
+describe("refreshing the dependency graph on a push (decision 102)", () => {
+  const push = (o: { ref?: string; modified?: string[]; added?: string[]; full?: string } = {}) => ({
+    ref: o.ref ?? "refs/heads/main",
+    after: "abc123",
+    repository: { ...repo(o.full), default_branch: "main" },
+    sender: { login: "samlee", type: "User" },
+    commits: [{ added: o.added ?? [], modified: o.modified ?? [], removed: [] }],
+  });
+  const withTree = () => {
+    const gh = fakeGitHub();
+    gh.defaultHead = async () => ({ branch: "main", sha: "abc123" });
+    gh.trees["accordproject/concerto@abc123"] = ["packages/x/package.json"];
+    gh.fileContents["accordproject/concerto@abc123:packages/x/package.json"] = '{"name":"x","dependencies":{"@accordproject/concerto-core":"^5.0.0"}}';
+    return gh;
+  };
+
+  it("turns a push to the default branch that touches a package.json into a refresh", async () => {
+    const { ctx } = setup(withTree());
+    const [n] = await normalise(ctx, "push", "d-p1", push({ modified: ["packages/x/package.json"] }));
+    expect(n.event).toMatchObject({ target: "accordproject/concerto", event: "push", detail: "abc123" });
+    await apply(ctx, "push", push({ added: ["packages/x/package.json"] }));
+    const types = (await (ctx.db as any).db.prepare("SELECT event_type FROM audit WHERE event_type LIKE 'github.push%'").all()).results.map((r: any) => r.event_type);
+    expect(types).toEqual(["github.push"]);
+    const { deps } = await ctx.db.allManifests();
+    expect(deps.map((d) => [d.repo, d.dep])).toEqual([["accordproject/concerto", "@accordproject/concerto-core"]]);
+  });
+
+  it("ignores a push to another branch, one touching only other files, and repos out of scope", async () => {
+    const { ctx } = setup(withTree());
+    for (const p of [push({ ref: "refs/heads/feature", modified: ["package.json"] }), push({ modified: ["src/index.ts"] }), push({ modified: ["package.json"], full: "someone/else" })]) {
+      expect(await normalise(ctx, "push", crypto.randomUUID(), p)).toEqual([]);
+    }
+    await apply(ctx, "push", push({ modified: ["src/index.ts"] }));
+    expect((await ctx.db.allManifests()).manifests).toEqual([]);
+  });
+});
+
+describe("following a release to Dependabot's PRs (decision 102)", () => {
+  const CG = "accordproject/concerto-codegen";
+  const mk = (state: "OPEN" | "MERGED" = "OPEN") => {
+    const gh = fakeGitHub({ state, files: ["package.json", "package-lock.json"] });
+    const put = (r: string, text: string) => {
+      gh.trees[`accordproject/${r}@h1`] = ["package.json"];
+      gh.fileContents[`accordproject/${r}@h1:package.json`] = text;
+    };
+    put("concerto", JSON.stringify({ name: "@accordproject/concerto-core", version: "5.2.0" }));
+    put("concerto-codegen", JSON.stringify({ name: "@accordproject/concerto-codegen", dependencies: { "@accordproject/concerto-core": "^4.0.0" } }));
+    put("template-playground", JSON.stringify({ name: "@accordproject/template-playground" }));
+    put("cicero", JSON.stringify({ name: "@accordproject/cicero", dependencies: { "@accordproject/concerto-codegen": "^1.0.0" } }));
+    gh.defaultHead = async () => ({ branch: "main", sha: "h1" });
+    const repos = ["concerto", "concerto-codegen", "template-playground", "cicero"].map((r) => `accordproject/${r}`);
+    const t = setup(gh, { network: { ...NETWORK, github_wakes: WAKES, repos, date_versioned: ["accordproject/template-playground"] } as never });
+    return t;
+  };
+  /** The dependants' manifests are already known, as after the daily refresh. */
+  const known = async (ctx: Ctx) => refreshRepo(ctx, { owner: "accordproject", repo: "concerto-codegen" });
+  const release = (full: string, tag: string) => ({ action: "published", repository: repo(full), sender: { login: "samlee", type: "User" }, release: { tag_name: tag, draft: false, prerelease: false } });
+  const botPr = (o: { bot?: boolean; number?: number; ref?: string } = {}) => {
+    const bot = o.bot ?? true;
+    return prEvent(
+      "opened",
+      { number: o.number ?? 7, head: { sha: HEAD, ref: o.ref ?? `${ACCORD_BUMP_BRANCH}concerto-core-5.3.0` }, user: { login: bot ? "dependabot[bot]" : "contrib", type: bot ? "Bot" : "User" } },
+      { repository: repo(CG), sender: { login: bot ? "dependabot[bot]" : "contrib", type: bot ? "Bot" : "User" } },
+    );
+  };
+  const prs = async (ctx: Ctx) => (await ctx.db.openUpgrades())[0]?.prs.map((p) => [p.target, p.state]);
+
+  it("starts an upgrade from a release, keeping the announcement, and none for a date-versioned repo", async () => {
+    const { ctx } = mk();
+    await known(ctx);
+    await apply(ctx, "release", release("accordproject/concerto", "v5.3.0"));
+    const [u] = await ctx.db.openUpgrades();
+    expect(u).toMatchObject({ repo: "accordproject/concerto", tag: "v5.3.0", npm_state: "pending", dependants: [CG] });
+    expect((await wakes(ctx)).map((w) => w.trigger)).toEqual(["release_announce"]);
+    await apply(ctx, "release", release("accordproject/template-playground", "v2027.01.02"));
+    expect((await ctx.db.openUpgrades()).length).toBe(1);
+  });
+
+  it("links Dependabot's PR in a dependant, not a contributor's", async () => {
+    const { ctx } = mk();
+    await known(ctx);
+    await apply(ctx, "release", release("accordproject/concerto", "v5.3.0"));
+    await apply(ctx, "pull_request", botPr({ bot: false, number: 6 }));
+    expect(await prs(ctx)).toEqual([]);
+    await apply(ctx, "pull_request", botPr());
+    expect(await prs(ctx)).toEqual([[`${CG}#7`, "open"]]);
+  });
+
+  it("links only Dependabot's @accordproject group PR, not its other branches", async () => {
+    const { ctx } = mk();
+    await known(ctx);
+    await apply(ctx, "release", release("accordproject/concerto", "v5.3.0"));
+    await apply(ctx, "pull_request", botPr({ ref: "dependabot/npm_and_yarn/lodash-4.17.22" }));
+    expect(await prs(ctx)).toEqual([]);
+    expect(await ctx.db.isUpgradePr(`${CG}#7`)).toBe(false);
+  });
+
+  it("links a group PR to an upgrade that finished first because the range already admitted the version", async () => {
+    const { ctx } = mk();
+    await known(ctx);
+    await apply(ctx, "release", release("accordproject/concerto", "v5.3.0"));
+    const [u] = await ctx.db.openUpgrades();
+    await ctx.db.finishUpgrade(u.id);
+    expect(await ctx.db.openUpgrades()).toEqual([]);
+    await apply(ctx, "pull_request", botPr());
+    expect(await ctx.db.isTracked(`${CG}#7`)).toBe(true);
+    expect(await ctx.db.isUpgradePr(`${CG}#7`)).toBe(true);
+    // Not once the upgrade finished more than 14 days ago.
+    await (ctx.db as any).db.prepare("UPDATE upgrades SET done_at = datetime('now', '-15 days')").run();
+    await apply(ctx, "pull_request", botPr({ number: 9 }));
+    expect(await ctx.db.isUpgradePr(`${CG}#9`)).toBe(false);
+  });
+
+  it("puts a failing PR back to open when its checks pass, and leaves other states alone", async () => {
+    const { ctx } = mk();
+    await known(ctx);
+    await apply(ctx, "release", release("accordproject/concerto", "v5.3.0"));
+    await apply(ctx, "pull_request", botPr());
+    const run = (conclusion: string) => ({ action: "completed", repository: repo(CG), workflow_run: { event: "pull_request", head_sha: HEAD, conclusion, pull_requests: [{ number: 7, base: { repo: { id: 1 } } }], repository: { id: 1 } } });
+    await apply(ctx, "workflow_run", run("failure"));
+    expect(await prs(ctx)).toEqual([[`${CG}#7`, "failing"]]);
+    await apply(ctx, "workflow_run", run("success"));
+    expect(await prs(ctx)).toEqual([[`${CG}#7`, "open"]]);
+    await ctx.db.setUpgradePrState(`${CG}#7`, "planning");
+    await apply(ctx, "workflow_run", run("success"));
+    expect(await prs(ctx)).toEqual([[`${CG}#7`, "planning"]]);
+  });
+
+  it("counts a linked PR as tracked: failed CI queues a fix wake and the state becomes failing; merging sets merged", async () => {
+    const { ctx, gh } = mk();
+    await known(ctx);
+    await known(ctx);
+    await apply(ctx, "release", release("accordproject/concerto", "v5.3.0"));
+    await apply(ctx, "pull_request", botPr());
+    await (ctx.db as any).db.prepare("DELETE FROM github_wakes").run();
+    const run = { action: "completed", repository: repo(CG), workflow_run: { event: "pull_request", head_sha: HEAD, conclusion: "failure", pull_requests: [{ number: 7, base: { repo: { id: 1 } } }], repository: { id: 1 } } };
+    await apply(ctx, "workflow_run", run);
+    expect((await wakes(ctx)).map((w) => w.trigger)).toContain("ci_failed");
+    expect(await prs(ctx)).toEqual([[`${CG}#7`, "failing"]]);
+    gh.pr.state = "MERGED";
+    await apply(ctx, "pull_request", { ...botPr(), action: "closed", pull_request: { ...botPr().pull_request, merged: true } });
+    expect(await prs(ctx)).toEqual([[`${CG}#7`, "merged"]]);
+  });
+
+  describe("release after a merged bump", () => {
+    const TP = "accordproject/template-playground";
+    const mergeIn = (ctx: Ctx, target: string) => onClosed(ctx, target, "merged", "samlee");
+    const setupLinked = async () => {
+      const t = mk("MERGED");
+      await refreshRepo(t.ctx, { owner: "accordproject", repo: "concerto-codegen" });
+      await refreshRepo(t.ctx, { owner: "accordproject", repo: "cicero" });
+      await apply(t.ctx, "release", release("accordproject/concerto", "v5.3.0"));
+      await apply(t.ctx, "pull_request", botPr());
+      await apply(t.ctx, "pull_request", botPr({ number: 8 }));
+      const [u] = await t.ctx.db.openUpgrades();
+      await t.ctx.db.linkUpgradePr(u.id, `${TP}#3`);
+      await (t.ctx.db as any).db.prepare("DELETE FROM github_wakes").run();
+      return t;
+    };
+    const bumps = async (ctx: Ctx) => (await wakes(ctx)).filter((w) => w.trigger === "release_after_bump");
+    const today = () => new Date().toISOString().slice(0, 10);
+
+    it("queues one wake a day for a repo with dependants, not a second for the same day", async () => {
+      const { ctx } = await setupLinked();
+      await mergeIn(ctx, `${CG}#7`);
+      await mergeIn(ctx, `${CG}#8`);
+      expect((await bumps(ctx)).map((w) => [w.target, w.sha, w.agent, w.status])).toEqual([[CG, today(), "felix", "pending"]]);
+    });
+
+    it("queues none for a lockfile-only bump, and one when package.json changed", async () => {
+      const { ctx, gh } = await setupLinked();
+      gh.pullFiles = async () => ["package-lock.json"];
+      await mergeIn(ctx, `${CG}#7`);
+      expect(await bumps(ctx)).toEqual([]);
+      gh.pullFiles = async () => ["package-lock.json", "packages/a/package.json"];
+      await mergeIn(ctx, `${CG}#8`);
+      expect((await bumps(ctx)).length).toBe(1);
+    });
+
+    it("queues none for a repo nothing depends on, or for a PR that is not linked", async () => {
+      const { ctx } = await setupLinked();
+      await mergeIn(ctx, `${TP}#3`);
+      await mergeIn(ctx, `${CG}#99`);
+      expect(await bumps(ctx)).toEqual([]);
+    });
+
+    it("queues none when a linked PR is closed unmerged", async () => {
+      const { ctx } = await setupLinked();
+      await onClosed(ctx, `${CG}#7`, "closed", "samlee");
+      expect(await bumps(ctx)).toEqual([]);
+    });
+
+    it("starts Felix on his release task, with the prompt naming the repo", async () => {
+      const { ctx, fakes } = await setupLinked();
+      const felix = ctx.network.agents.felix;
+      ctx.network.agents.felix = { ...felix, tasks: { ...felix.tasks, release: { model: "claude-sonnet-5-5", effort: "medium" as const } } };
+      await mergeIn(ctx, `${CG}#7`);
+      await due(ctx);
+      await dispatchWakes(ctx);
+      const [s] = fakes.calls.filter((c) => c.method === "createSession").map((c) => c.args[0] as any);
+      expect(s).toMatchObject({ agentId: "agent_felix", budgetCents: 100, model: { id: "claude-sonnet-5-5", effort: "medium" } });
+      expect(s.text).toBe(`GitHub wake: an @accordproject dependency bump merged in ${CG}, which other repos in scope depend on.\nFollow "Releasing after a dependency bump" in your instructions, for this repo only. Then end the session.`);
+    });
+  });
+
+  it("keeps a planning or merged PR's state when a late run fails", async () => {
+    const { ctx } = mk();
+    await known(ctx);
+    await apply(ctx, "release", release("accordproject/concerto", "v5.3.0"));
+    await apply(ctx, "pull_request", botPr());
+    const run = { action: "completed", repository: repo(CG), workflow_run: { event: "pull_request", head_sha: HEAD, conclusion: "failure", pull_requests: [{ number: 7, base: { repo: { id: 1 } } }], repository: { id: 1 } } };
+    for (const state of ["planning", "merged"]) {
+      await ctx.db.setUpgradePrState(`${CG}#7`, state);
+      await apply(ctx, "workflow_run", run, crypto.randomUUID());
+      expect(await prs(ctx)).toEqual([[`${CG}#7`, state]]);
+    }
+  });
+
+  it("audits a failing upgrade call and carries on with the event's other handling", async () => {
+    const { ctx } = mk();
+    await known(ctx);
+    const boom = async () => {
+      throw new Error("boom");
+    };
+    (ctx.db as any).linkableUpgrades = boom;
+    (ctx.db as any).setUpgradePrState = boom;
+    (ctx.db as any).setUpgradePrFailing = boom;
+    await apply(ctx, "pull_request", botPr());
+    expect((await wakes(ctx)).map((w) => w.trigger)).toContain("review");
+    const d = await ctx.db.createDecision({ agent: "mira", kind: "github.merge", target: `${CG}#7`, summary: "Merge", rationale: "ready", risk: "medium", payload: { sha: HEAD, merge_method: "squash" } });
+    const run = { action: "completed", repository: repo(CG), workflow_run: { event: "pull_request", head_sha: HEAD, conclusion: "success", pull_requests: [{ number: 7, base: { repo: { id: 1 } } }], repository: { id: 1 } } };
+    await apply(ctx, "workflow_run", { ...run, workflow_run: { ...run.workflow_run, conclusion: "failure" } });
+    (ctx as any).github = async () => fakeGitHub({ state: "MERGED" });
+    await apply(ctx, "pull_request", { ...botPr(), action: "closed" });
+    expect((await ctx.db.getDecision(d.id))!.status).not.toBe("open");
+    const errs = (await (ctx.db as any).db.prepare("SELECT event_type FROM audit WHERE event_type LIKE 'gateway.upgrade_%_error' ORDER BY id").all()).results.map((r: any) => r.event_type);
+    expect(errs).toEqual(["gateway.upgrade_link_error", "gateway.upgrade_pr_state_error", "gateway.upgrade_pr_state_error"]);
   });
 });
