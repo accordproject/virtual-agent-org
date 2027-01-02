@@ -40,7 +40,7 @@ Design principles:
 | **Juno** | Marketing & Docs | Accord's work is visible and its docs current | Drafts only. Any publish: queued. | 2 |
 | **Sage** | Research | The Tech WG chair has a few well-sourced outside items worth discussing (wider brief from Phase 2) | Web search; writes briefs to its own store, which Otto reads | 1 |
 | **Kit** | Training & Security | Quality and security posture improve | Security issues and draft PRs. Advisories: queued. | 3 |
-| **Felix** | Releases & CI Fixes | Releasable changes reach a draft release each week, for the repo's maintainers to publish; a tracked PR whose CI fails and whose author can't fix it gets a small, tested fix | Its sandbox and a read-only token. Each fix: queued, and only when the gateway starts it from Mira's request (decision 63). Each release: a draft the gateway makes without a card, or its own waiting draft brought up to date (decision 99); a maintainer publishes it on GitHub (decision 88). Each published release's announcement: queued (decision 97). | 1 |
+| **Felix** | Releases & CI Fixes | Releasable changes reach a draft release each week, for the repo's maintainers to publish; a tracked PR whose CI fails and whose author can't fix it gets a small, tested fix | Its sandbox and a read-only token. Each fix: queued, and only when the gateway starts it from Mira's request (decision 63). Each release: a draft the gateway makes without a card, or its own waiting draft brought up to date (decision 99); a maintainer publishes it on GitHub (decision 88). Each published release's announcement: queued (decision 97). Upgrade issues and comments: queued, for maintainers to approve. The release after a merged bump: started by the gateway's `release_after_bump` wake (decision 102). | 1 |
 | **Nell** | Ecosystem & Funding | More adopters, mentors and funding | Drafts only. Every external email: queued. | 3 |
 
 Each agent's job is in `agents/<name>.md`; `agents/_protocol.md` is added to every
@@ -97,10 +97,12 @@ Critical actions are never given to agents as tools. Each agent has a custom too
    the repo is in scope (`github.repos`), stores the decision, and returns its id at once.
 3. The owner gets an approval card with the rationale, a link and Approve, Reject and
    Ask Ada buttons. Cards up to medium risk can go to Discord; high-risk cards stay on
-   Telegram (decisions 15 and 19). A low or medium-risk merge, close, comment, docs PR
-   or CI fix also goes, in Discord, to the maintainers of its repo, who may approve or
-   reject it, unless it is their own PR or they asked for it (decision 89). Whoever
-   decides first decides; the card records who.
+   Telegram (decisions 15 and 19). A low or medium-risk merge, close, comment, docs PR,
+   CI fix or upgrade issue also goes, in Discord, to the maintainers of its repo, who
+   may approve or reject it, unless it is their own PR or they asked for it
+   (decision 89). Whoever decides first decides; the card records who. A bump card for
+   maintainers only reaches the owner after three days undecided, or at once if no
+   maintainer can decide it (decision 102).
 4. On approval the gateway acts with its own credentials, logs the result and tells
    the agent in its next session.
 5. A rejection note goes back to the agent as an instruction.

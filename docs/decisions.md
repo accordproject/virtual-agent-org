@@ -1453,12 +1453,26 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
   on release and in the daily check. A read-only `dependency_graph` tool serves Felix,
   Ada and Vera. Not chosen: a generated config file, which would churn with every bump,
   or Felix working the graph out each run.
-- Risk exception: a PR by `dependabot[bot]` that changes only `package.json` and npm
-  lockfiles, and whose manifests change nothing but the versions of existing
+- Risk exception: a PR by Dependabot on its `@accordproject` group branch
+  (`dependabot/npm_and_yarn/accordproject-…`) that changes only `package.json` and npm
+  lockfiles, and whose manifests change nothing but the version values of existing
   `@accordproject/*` dependencies, is medium rather than high, so a maintainer of the
-  repo can approve it (decision 89). Anything else stays high.
+  repo can approve it (decision 89). `.github/`, `.devcontainer/` and `.husky/` still
+  give high, and so does anything else.
 - A bump that carries a fix from Felix stays high, and only the owner approves its
-  merge. On a Dependabot PR, `github.fix_pr` may change code but no dependency file.
+  merge. `github.fix_pr` refuses dependency files on every PR; the earlier allowance
+  for dependency bots' PRs is removed.
+- Graph rules: a repo's packages are its non-private `@accordproject/*` manifests, and
+  manifests under `test`, `tests`, `e2e`, `__fixtures__`, `fixtures` or `examples` are
+  ignored. A repo's own pins between its packages are not "behind". A repo never read
+  makes `refreshed_oldest` null and is listed as `unread`.
+- Linking: only the Dependabot group PR is linked, to every upgrade that is not failed
+  on npm and is open or finished in the last 14 days, since an upgrade inside the
+  current range finishes before Dependabot's PR exists. The `release_after_bump` wake
+  is queued only when the merged PR changed a `package.json`. A failing PR whose checks
+  pass goes back to open.
+- A release still starts an upgrade when the graph refresh fails, using the stored
+  graph; with no stored packages for the repo it is audited as failed to start.
 - Qualifying bump cards go to the repo's maintainers only. They go to the owner at once
   if no maintainer can decide, or after three days undecided.
 - When a bump breaks CI and a small fix won't do, Felix writes a plan and requests a

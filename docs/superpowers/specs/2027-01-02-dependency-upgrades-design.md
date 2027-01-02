@@ -198,16 +198,36 @@ The gateway keeps the graph in D1, built from the manifests.
 `riskBand` rates a PR **medium** instead of high when all of these hold, and otherwise
 the existing rules apply unchanged:
 
-- the author is `dependabot[bot]`, checked by the REST user's `type` and `login`, as
-  `isDependencyBot` does;
+- the author is Dependabot (GraphQL login `dependabot`, `__typename` `Bot`), and the
+  head branch is its `@accordproject` group branch
+  (`dependabot/npm_and_yarn/accordproject-…`);
 - every changed file is a `package.json` or a lockfile (`package-lock.json`,
-  `npm-shrinkwrap.json`);
+  `npm-shrinkwrap.json`), and the file list is complete (not shorter than GitHub's
+  changed-file count). A file under `.github/`, `.devcontainer/` or `.husky/` still
+  gives high;
 - for every changed `package.json`, comparing base with head, the only differences are
   the values of `@accordproject/*` keys in `dependencies`, `devDependencies` or
   `peerDependencies`. No key is added or removed, and nothing else changes. The gateway
   parses both versions; if either fails to parse, the PR stays high;
 - the line count is ignored for these PRs, since lockfile diffs are long. Every other
   reason for high still applies.
+
+`github.fix_pr` refuses dependency files on every PR; the earlier allowance for
+dependency bots' PRs is removed.
+
+Related rulings the code enforces:
+
+- A repo's packages are its non-private `@accordproject/*` manifests. Manifests under
+  `test`, `tests`, `e2e`, `__fixtures__`, `fixtures` or `examples` are ignored: no
+  row, no edges. A repo's own pins between its packages are never "behind". A repo
+  never read makes `refreshed_oldest` null and is listed as `unread`.
+- Only the group PR is linked to an upgrade: to each upgrade not failed on npm that is
+  open or finished in the last 14 days and lists the PR's repo as a dependant.
+- The `release_after_bump` wake is queued only if the merged PR changed a
+  `package.json`. A failing PR whose checks pass returns to open.
+- If the graph refresh fails when a release arrives, the upgrade starts from the stored
+  graph (audited `gateway.upgrade_refresh_failed`); with no stored packages for the
+  repo, nothing starts and `gateway.upgrade_start_failed` is audited.
 
 CI must pass before anything merges, as it already must. The review card says why the
 PR is medium ("Dependabot bump of @accordproject packages only"). With medium risk, a

@@ -27,8 +27,10 @@ feature easier.
    publishing, posting, emailing, messaging a named person, deleting, spending, and
    spec or permission changes all go through `request_action`, which queues a decision.
    The gateway executes it only after Matt approves, or, for a low or medium-risk
-   merge, close, comment, docs PR or CI fix on a repo in their area, a maintainer
-   from the TSC registry approves it in Discord (decision 89).
+   merge, close, comment, docs PR, CI fix or upgrade issue on a repo in their area, a
+   maintainer from the TSC registry approves it in Discord (decision 89). A bump card
+   for maintainers only reaches Matt after three days undecided, or at once if no
+   maintainer can decide it (decision 102).
 3. **Never go ahead by default** on anything that needs Matt's approval. The `auto`
    action kinds are `github.approve_ci` (decision 20), whose file check sends risky PRs
    to Matt instead, `github.review` (decision 36), which posts a review check's
@@ -202,6 +204,11 @@ only for a fork without the workflow, or when a run fails.
     outputs with `GET /v1/files?scope_id=` and the list's field names, and uploading the
     template (`uploadFile`). Outputs can take a few seconds to be listed after the session
     goes idle; the gateway looks four times over six seconds (`OUTPUT_WAIT` in `deck.ts`);
+  - dependency upgrades (decision 102): the `push` webhook payload (`normalise` in
+    `githubEvents.ts`); npm's abbreviated-metadata endpoint (`npm.ts`); the GraphQL
+    author login `dependabot` with `__typename: "Bot"`; Dependabot's group branch name
+    (`ACCORD_BUMP_BRANCH` in `review.ts`); the recursive git-tree read on large
+    monorepos (`manifestPaths`); and `createIssue`;
   - release announcements (decision 97): the `release` webhook's `published` payload
     (`normalise` in `githubEvents.ts`) and `releaseByTag` in `github.ts`. The App must
     be subscribed to Release events.
