@@ -179,6 +179,10 @@
       "risk": "medium",
       "executor": "github"
     },
+    "github.issue": {
+      "risk": "medium",
+      "executor": "github"
+    },
     "vimeo.publish": {
       "risk": "medium",
       "executor": "vimeo"
@@ -952,6 +956,8 @@
       "requestable": [
         "github.fix_pr",
         "github.release_draft",
+        "github.issue",
+        "github.comment",
         "discord.announce"
       ],
       "model": "claude-sonnet-5-5",

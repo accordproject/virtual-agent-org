@@ -1242,6 +1242,29 @@ describe("manifest paths and the PR query", () => {
   });
 });
 
+describe("issues through the real client", () => {
+  const R = { owner: "o", repo: "r" };
+  it("createIssue posts the title and body to the repo's issues", async () => {
+    const calls: { url: string; method: string; body: any }[] = [];
+    const fetchImpl = (async (url: string, init: any) => {
+      calls.push({ url, method: init.method, body: JSON.parse(init.body) });
+      return new Response(JSON.stringify({ number: 7, html_url: "https://github.com/o/r/issues/7" }), { status: 201 });
+    }) as unknown as typeof fetch;
+    expect(await new GitHub("t", fetchImpl).createIssue(R, "A title", "A body")).toEqual({ number: 7, html_url: "https://github.com/o/r/issues/7" });
+    expect(calls).toEqual([{ url: "https://api.github.com/repos/o/r/issues", method: "POST", body: { title: "A title", body: "A body" } }]);
+  });
+
+  it("issueState reads the issue's state from the issues endpoint", async () => {
+    const urls: string[] = [];
+    const fetchImpl = (async (url: string) => {
+      urls.push(url);
+      return new Response(JSON.stringify({ state: "closed", user: { login: "bot" } }), { status: 200 });
+    }) as unknown as typeof fetch;
+    expect(await new GitHub("t", fetchImpl).issueState({ ...R, number: 7 })).toEqual({ state: "closed", pr: false, author: "bot" });
+    expect(urls).toEqual(["https://api.github.com/repos/o/r/issues/7"]);
+  });
+});
+
 describe("refreshing the dependency graph on a push (decision 102)", () => {
   const push = (o: { ref?: string; modified?: string[]; added?: string[]; full?: string } = {}) => ({
     ref: o.ref ?? "refs/heads/main",

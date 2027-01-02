@@ -7,6 +7,7 @@ import { handleUpdate } from "../src/commands";
 import { HEAD, NETWORK, fakeGitHub, makeTestCtx, memoryD1 } from "./helpers";
 import { Db } from "../src/db";
 import { ownerFallbackDaily } from "../src/githubEvents";
+import { maintainerRefusal } from "../src/maintainerApprovals";
 
 describe("request_action", () => {
   it("refuses kinds the agent may not request", async () => {
@@ -635,5 +636,20 @@ describe("Accord Project bump cards go to maintainers first (decision 102)", () 
     expect(fakes.dms).toHaveLength(dms);
     const d = (await ctx.db.listDecisions({ status: "open" })).find((x) => x.kind === "github.merge")!;
     expect(d.owner_notified_at).not.toBeNull();
+  });
+});
+
+describe("maintainers and upgrade issues (decision 102)", () => {
+  it("a maintainer of the target repo may decide a medium github.issue, and no one else", async () => {
+    const people = NETWORK.people!.map((p) => (p.github === "alikhan" ? { ...p, maintains: ["accordproject/concerto"], areas: ["concerto"] } : p));
+    const { ctx } = makeTestCtx({ network: { ...NETWORK, people, maintainer_approval_max_risk: "medium" } });
+    const d = await ctx.db.createDecision({
+      agent: "felix", kind: "github.issue", target: "accordproject/concerto", summary: "s", rationale: "r", risk: "medium",
+      payload: { title: "Upgrade to @accordproject/concerto-core v4.0.0 across the stack", body: "Plan." },
+    });
+    const ali = people.find((p) => p.github === "alikhan");
+    expect(maintainerRefusal(ctx, d, ali)).toBeNull();
+    const other = people.find((p) => p.github !== "alikhan" && !p.maintains?.length);
+    expect(maintainerRefusal(ctx, d, other)).toMatch(/Only the owner, or a maintainer of accordproject\/concerto/);
   });
 });

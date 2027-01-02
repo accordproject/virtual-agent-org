@@ -12,7 +12,7 @@ import { parseTarget } from "./github";
 import { riskAtMost } from "./risk";
 
 /** The kinds a maintainer may decide: changes to a repo in their area. */
-export const MAINTAINER_KINDS = ["github.merge", "github.close", "github.comment", "github.docs_pr", "github.fix_pr"];
+export const MAINTAINER_KINDS = ["github.merge", "github.close", "github.comment", "github.docs_pr", "github.fix_pr", "github.issue"];
 
 /** The decision's repo, owner/name in lower case, or null when it targets no repo. */
 function repoOf(d: Decision): string | null {
