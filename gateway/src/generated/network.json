@@ -85,6 +85,10 @@
     "release_announce": {
       "daily": 6,
       "budget_cents": 50
+    },
+    "release_after_bump": {
+      "daily": 5,
+      "budget_cents": 100
     }
   },
   "sandbox_repo": "accordproject/virtual-agent-org-sandbox",
@@ -956,6 +960,10 @@
         "announce": {
           "model": "claude-sonnet-5-5",
           "effort": "low"
+        },
+        "release": {
+          "model": "claude-sonnet-5-5",
+          "effort": "medium"
         }
       }
     },

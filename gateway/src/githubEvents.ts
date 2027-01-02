@@ -5,7 +5,7 @@
 // Events carry no rights (decision 33), and the gateway keeps no text from them.
 
 import { inScope, safeJson } from "./actions";
-import { linkBumpPr, refreshRepo, startUpgrade } from "./dependencies";
+import { dependants, linkBumpPr, loadGraph, refreshRepo, startUpgrade } from "./dependencies";
 import { AgentUnavailable, ownerFallback, refreshDecisionCard, startSession, taskModel } from "./agents";
 import { withdrawStaleApprovals } from "./autoApprove";
 import { outOfSubrequests, type Ctx } from "./context";
@@ -231,6 +231,20 @@ export async function onClosed(ctx: Ctx, target: string, how: "merged" | "closed
   if (review && !review.outcome) await ctx.db.setReviewOutcome(target, how, `${how} on GitHub${by}`);
   await ctx.db.dropWakesFor(target, `${how} on GitHub`);
   await safely(ctx, "upgrade_pr_state", () => ctx.db.setUpgradePrState(target, how === "merged" ? "merged" : "closed"));
+  if (how === "merged") await safely(ctx, "upgrade_release", () => queueReleaseAfterBump(ctx, target));
+}
+
+/**
+ * Decision 102: a merged linked bump in a repo that others in scope depend on wakes Felix to
+ * release it. The day is the wake's sha, so it is once per repo per day (UTC).
+ */
+async function queueReleaseAfterBump(ctx: Ctx, target: string) {
+  if (!(await ctx.db.isUpgradePr(target))) return;
+  const ref = parseTarget(target);
+  if (!ref) return;
+  const repo = `${ref.owner}/${ref.repo}`;
+  if (!dependants(await loadGraph(ctx), repo).length) return;
+  await ctx.db.queueWake({ trigger: "release_after_bump", target: repo, sha: new Date().toISOString().slice(0, 10), agent: "felix" });
 }
 
 /** New commits: decisions made for an older head lapse, since the gateway's head check would refuse them. */
@@ -355,6 +369,7 @@ async function drop(ctx: Ctx, w: Wake, why: string) {
 
 /** Whether the wake still applies, by the PR as it is now. */
 async function recheck(ctx: Ctx, w: Wake): Promise<Verdict> {
+  if (w.trigger === "release_after_bump") return { go: true };
   if (w.trigger === "release_announce") {
     // Decision 97: announce only a release that is still published, and stable.
     const rel = await (await ctx.github()).releaseByTag(parseTarget(w.target)!, w.sha);
@@ -426,7 +441,7 @@ async function start(ctx: Ctx, w: Wake, budgetCents: number, f?: PrFacts) {
     // A review wake runs as Mira's review task and a first response as her triage task
     // (decision 65); a failed-CI diagnosis runs on her default model and effort. Felix's
     // release announcement runs as his announce task (decision 97).
-    const task = ({ review: "review", first_response: "triage", release_announce: "announce" } as Partial<Record<Wake["trigger"], string>>)[w.trigger];
+    const task = ({ review: "review", first_response: "triage", release_announce: "announce", release_after_bump: "release" } as Partial<Record<Wake["trigger"], string>>)[w.trigger];
     const model = task ? taskModel(ctx, w.agent, task) : undefined;
     sessionId = await startSession(ctx, w.agent, wakePrompt(w), "github", "schedule", { budgetCents, ...(model ? { model } : {}) });
   }
@@ -443,6 +458,12 @@ export function wakePrompt(w: Pick<Wake, "trigger" | "target" | "sha"> & { note?
     return [
       `GitHub wake: release ${w.sha} of ${w.target} was published.`,
       'Follow "Announcing a published release" in your instructions, for this release only. Then end the session.',
+    ].join("\n");
+  }
+  if (w.trigger === "release_after_bump") {
+    return [
+      `GitHub wake: an @accordproject dependency bump merged in ${w.target}, which other repos in scope depend on.`,
+      'Follow "Releasing after a dependency bump" in your instructions, for this repo only. Then end the session.',
     ].join("\n");
   }
   if (w.trigger === "review") {

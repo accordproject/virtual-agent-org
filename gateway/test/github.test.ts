@@ -21,6 +21,7 @@ import {
   dispatchWakes,
   localClock,
   normalise,
+  onClosed,
   REVIEW_DELAY,
   triageCheck,
   triagePrompt,
@@ -42,6 +43,7 @@ const WAKES = {
   ci_failed: { daily: 6, budget_cents: 50 },
   ci_fix: { daily: 3, budget_cents: 200 },
   release_announce: { daily: 6, budget_cents: 50 },
+  release_after_bump: { daily: 5, budget_cents: 100 },
 };
 
 async function sign(body: string, secret = SECRET) {
@@ -1286,8 +1288,9 @@ describe("following a release to Dependabot's PRs (decision 102)", () => {
     put("concerto", JSON.stringify({ name: "@accordproject/concerto-core", version: "5.2.0" }));
     put("concerto-codegen", JSON.stringify({ name: "@accordproject/concerto-codegen", dependencies: { "@accordproject/concerto-core": "^4.0.0" } }));
     put("template-playground", JSON.stringify({ name: "@accordproject/template-playground" }));
+    put("cicero", JSON.stringify({ name: "@accordproject/cicero", dependencies: { "@accordproject/concerto-codegen": "^1.0.0" } }));
     gh.defaultHead = async () => ({ branch: "main", sha: "h1" });
-    const repos = ["concerto", "concerto-codegen", "template-playground"].map((r) => `accordproject/${r}`);
+    const repos = ["concerto", "concerto-codegen", "template-playground", "cicero"].map((r) => `accordproject/${r}`);
     const t = setup(gh, { network: { ...NETWORK, github_wakes: WAKES, repos, date_versioned: ["accordproject/template-playground"] } as never });
     return t;
   };
@@ -1339,6 +1342,57 @@ describe("following a release to Dependabot's PRs (decision 102)", () => {
     gh.pr.state = "MERGED";
     await apply(ctx, "pull_request", { ...botPr(), action: "closed", pull_request: { ...botPr().pull_request, merged: true } });
     expect(await prs(ctx)).toEqual([[`${CG}#7`, "merged"]]);
+  });
+
+  describe("release after a merged bump", () => {
+    const TP = "accordproject/template-playground";
+    const mergeIn = (ctx: Ctx, target: string) => onClosed(ctx, target, "merged", "samlee");
+    const setupLinked = async () => {
+      const t = mk("MERGED");
+      await refreshRepo(t.ctx, { owner: "accordproject", repo: "concerto-codegen" });
+      await refreshRepo(t.ctx, { owner: "accordproject", repo: "cicero" });
+      await apply(t.ctx, "release", release("accordproject/concerto", "v5.3.0"));
+      await apply(t.ctx, "pull_request", botPr());
+      await apply(t.ctx, "pull_request", botPr({ number: 8 }));
+      const [u] = await t.ctx.db.openUpgrades();
+      await t.ctx.db.linkUpgradePr(u.id, `${TP}#3`);
+      await (t.ctx.db as any).db.prepare("DELETE FROM github_wakes").run();
+      return t;
+    };
+    const bumps = async (ctx: Ctx) => (await wakes(ctx)).filter((w) => w.trigger === "release_after_bump");
+    const today = () => new Date().toISOString().slice(0, 10);
+
+    it("queues one wake a day for a repo with dependants, not a second for the same day", async () => {
+      const { ctx } = await setupLinked();
+      await mergeIn(ctx, `${CG}#7`);
+      await mergeIn(ctx, `${CG}#8`);
+      expect((await bumps(ctx)).map((w) => [w.target, w.sha, w.agent, w.status])).toEqual([[CG, today(), "felix", "pending"]]);
+    });
+
+    it("queues none for a repo nothing depends on, or for a PR that is not linked", async () => {
+      const { ctx } = await setupLinked();
+      await mergeIn(ctx, `${TP}#3`);
+      await mergeIn(ctx, `${CG}#99`);
+      expect(await bumps(ctx)).toEqual([]);
+    });
+
+    it("queues none when a linked PR is closed unmerged", async () => {
+      const { ctx } = await setupLinked();
+      await onClosed(ctx, `${CG}#7`, "closed", "samlee");
+      expect(await bumps(ctx)).toEqual([]);
+    });
+
+    it("starts Felix on his release task, with the prompt naming the repo", async () => {
+      const { ctx, fakes } = await setupLinked();
+      const felix = ctx.network.agents.felix;
+      ctx.network.agents.felix = { ...felix, tasks: { ...felix.tasks, release: { model: "claude-sonnet-5-5", effort: "medium" as const } } };
+      await mergeIn(ctx, `${CG}#7`);
+      await due(ctx);
+      await dispatchWakes(ctx);
+      const [s] = fakes.calls.filter((c) => c.method === "createSession").map((c) => c.args[0] as any);
+      expect(s).toMatchObject({ agentId: "agent_felix", budgetCents: 100, model: { id: "claude-sonnet-5-5", effort: "medium" } });
+      expect(s.text).toBe(`GitHub wake: an @accordproject dependency bump merged in ${CG}, which other repos in scope depend on.\nFollow "Releasing after a dependency bump" in your instructions, for this repo only. Then end the session.`);
+    });
   });
 
   it("keeps a planning or merged PR's state when a late run fails", async () => {

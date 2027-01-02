@@ -212,7 +212,7 @@ export interface GitHubEvent {
 /** The note on a ci_failed wake queued again because a re-run at that head failed too. */
 export const AFTER_RERUN = "after re-run";
 
-export type WakeTrigger = "review" | "merge" | "first_response" | "ci_failed" | "ci_fix" | "release_announce";
+export type WakeTrigger = "review" | "merge" | "first_response" | "ci_failed" | "ci_fix" | "release_announce" | "release_after_bump";
 
 /** Work the gateway will start for an agent when an event calls for it (decision 62). */
 export interface Wake {
@@ -809,6 +809,11 @@ export class Db {
       .prepare("INSERT OR IGNORE INTO upgrade_prs (upgrade_id, target) VALUES (?, ?)")
       .bind(upgradeId, target.toLowerCase())
       .run();
+  }
+
+  /** Whether a PR is linked to any upgrade. */
+  async isUpgradePr(target: string): Promise<boolean> {
+    return !!(await this.db.prepare("SELECT 1 FROM upgrade_prs WHERE target = ? LIMIT 1").bind(target.toLowerCase()).first());
   }
 
   /** Sets the state of a PR in every upgrade it is linked to. */
