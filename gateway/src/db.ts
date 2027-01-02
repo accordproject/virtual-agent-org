@@ -765,28 +765,25 @@ export class Db {
     dependants: string[];
   }): Promise<number | null> {
     const repo = u.repo.toLowerCase();
-    const r = await this.db
-      .prepare("INSERT OR IGNORE INTO upgrades (repo, tag, packages) VALUES (?, ?, ?)")
-      .bind(repo, u.tag, JSON.stringify(u.packages))
-      .run();
-    if (!(r.meta?.changes ?? 0)) return null;
-    const row = await this.db.prepare("SELECT id FROM upgrades WHERE repo = ? AND tag = ?").bind(repo, u.tag).first<{ id: number }>();
-    const id = row!.id;
-    if (u.dependants.length) {
-      await this.db.batch(
-        u.dependants.map((d) =>
-          this.db.prepare("INSERT OR IGNORE INTO upgrade_dependants (upgrade_id, repo) VALUES (?, ?)").bind(id, d.toLowerCase()),
-        ),
-      );
-    }
-    return id;
+    const tag = u.tag;
+    const results = await this.db.batch([
+      this.db.prepare("INSERT OR IGNORE INTO upgrades (repo, tag, packages) VALUES (?, ?, ?)").bind(repo, tag, JSON.stringify(u.packages)),
+      ...u.dependants.map((d) =>
+        this.db
+          .prepare("INSERT OR IGNORE INTO upgrade_dependants (upgrade_id, repo) SELECT id, ? FROM upgrades WHERE repo = ? AND tag = ?")
+          .bind(d.toLowerCase(), repo, tag),
+      ),
+    ]);
+    if (!(results[0].meta?.changes ?? 0)) return null;
+    const row = await this.db.prepare("SELECT id FROM upgrades WHERE repo = ? AND tag = ?").bind(repo, tag).first<{ id: number }>();
+    return row!.id;
   }
 
   async openUpgrades(): Promise<Upgrade[]> {
     const ups = await this.db.prepare("SELECT * FROM upgrades WHERE done_at IS NULL ORDER BY id").all<any>();
-    const deps = await this.db.prepare("SELECT upgrade_id, repo FROM upgrade_dependants ORDER BY repo").all<{ upgrade_id: number; repo: string }>();
+    const deps = await this.db.prepare("SELECT upgrade_id, repo FROM upgrade_dependants WHERE upgrade_id IN (SELECT id FROM upgrades WHERE done_at IS NULL) ORDER BY repo").all<{ upgrade_id: number; repo: string }>();
     const prs = await this.db
-      .prepare("SELECT upgrade_id, target, state, opened_at FROM upgrade_prs ORDER BY opened_at, target")
+      .prepare("SELECT upgrade_id, target, state, opened_at FROM upgrade_prs WHERE upgrade_id IN (SELECT id FROM upgrades WHERE done_at IS NULL) ORDER BY opened_at, target")
       .all<{ upgrade_id: number; target: string; state: string; opened_at: string }>();
     return ups.results.map((u) => ({
       ...u,
