@@ -1,7 +1,7 @@
 // Handlers for the custom tools agents call. The gateway is the enforcement point:
 // it checks who may call what before doing anything.
 
-import { ActionInvalid, DEPENDENCY_FILE, actionRisk, dmFooter, dmHolds, isDependencyBot, opsHolds, releaseDraftCheck, safeJson, validateAction, type Normalised } from "./actions";
+import { ActionInvalid, DEPENDENCY_FILE, actionRisk, dmFooter, dmHolds, opsHolds, releaseDraftCheck, safeJson, validateAction, type Normalised } from "./actions";
 import { AgentUnavailable, postDecision, refreshDecisionCard, resendDecisionCard, sendAgentMessage, startSession, taskModel } from "./agents";
 import { PR_HISTORY, addMonths, communityStats, iso, startOfDay } from "./community";
 import { changeBudget, missingEvidence, proposalGuard, repeatEvidence, submitChange } from "./changes";

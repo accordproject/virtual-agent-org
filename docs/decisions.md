@@ -1482,7 +1482,7 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
 - Felix's release run treats a merged `@accordproject` bump as releasable (patch, or
   minor across an upstream major). A merged bump in a repo with in-scope dependants
   queues a prompt `release_after_bump` wake.
-  
+
 **103. Direct messages and #agent-ops posts to TSC members and maintainers go without the owner** · RESOLVED
 
 - Every `message.person` DM waited for the owner's card. In the 90 days to 2 January
