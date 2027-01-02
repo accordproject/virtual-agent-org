@@ -120,6 +120,15 @@ These action kinds run without the owner, each after the gateway's own checks:
 - `github.approve_pr` (decision 87): only the gateway creates it, after a review check,
   when a maintainer's low-risk PR passes every gate in `config/review.yaml`'s
   `auto_approve` and that repo's mode is `on`. It approves and never merges.
+- `message.person` (decision 103): a Discord DM from the bot to TSC members and
+  maintainers. The gateway sends it without a card only when every recipient is a TSC
+  member or maintainer with a Discord id, the text looks finished, and none of them had
+  a DM from that agent in the last 24 hours. It signs the DM as sent automatically.
+  Anything else goes to the owner as a card that says what stopped it.
+- `discord.ops` (decision 103): a post to the internal #agent-ops channel, pinging
+  maintainers or TSC members. Posted without a card unless Ada asked (rule 1), someone
+  named on their own can't be pinged, the text looks unfinished, or the agent has
+  posted 5 times in the last 24 hours.
 
 A merge proposal is checked by the gateway itself, not just by the model, when it is
 queued and again on approval (decision 35). The checks: the reviewed head, a posted

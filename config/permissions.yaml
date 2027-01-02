@@ -73,8 +73,17 @@ action_kinds:
   wordpress.publish:   { risk: medium, executor: manual }
   linkedin.post:       { risk: medium, executor: manual }   # decision 8: drafts go to Telegram, owner posts
   discord.announce:    { risk: medium, executor: discord }  # the bot posts to channels.announcements (config/discord.yaml)
-  discord.ops:         { risk: low,    executor: discord_ops }  # the bot posts to channels.agent_ops; may ping people in people.yaml
-  message.person:      { risk: medium, executor: discord_dm }  # DM to people in people.yaml (payload.to: GitHub logins or names); manual if they have no Discord id
+  # The bot posts to channels.agent_ops, the internal channel, and may ping people in
+  # people.yaml or the maintainer registry. auto (decision 103): posted without a card
+  # unless Ada asked (rule 1), someone named on their own (not through a team) can't be pinged, the text looks unfinished,
+  # or the agent has posted 5 times in the last 24 hours; then it's a card saying why.
+  discord.ops:         { risk: low,    executor: discord_ops, auto: true }
+  # A Discord DM from the bot to people in people.yaml or the maintainer registry
+  # (payload.to: GitHub logins or names). auto (decision 103): sent without a card when
+  # every recipient is a TSC member or maintainer with a Discord id, the text looks
+  # finished, and none of them had a DM from that agent in the last 24 hours; the gateway
+  # signs it as sent automatically. Otherwise it's a card saying what stopped it.
+  message.person:      { risk: medium, executor: discord_dm, auto: true }
   email.send:          { risk: high,   executor: manual }
   spec.change:         { risk: low,    executor: task }     # Mandla opens a PR in virtual-agent-org; the gateway raises risk by change type
   other:               { risk: high,   executor: manual }

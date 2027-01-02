@@ -193,11 +193,13 @@
     },
     "discord.ops": {
       "risk": "low",
-      "executor": "discord_ops"
+      "executor": "discord_ops",
+      "auto": true
     },
     "message.person": {
       "risk": "medium",
-      "executor": "discord_dm"
+      "executor": "discord_dm",
+      "auto": true
     },
     "email.send": {
       "risk": "high",

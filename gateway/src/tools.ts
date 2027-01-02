@@ -1,7 +1,7 @@
 // Handlers for the custom tools agents call. The gateway is the enforcement point:
 // it checks who may call what before doing anything.
 
-import { ActionInvalid, DEPENDENCY_FILE, actionRisk, isDependencyBot, releaseDraftCheck, safeJson, validateAction, type Normalised } from "./actions";
+import { ActionInvalid, DEPENDENCY_FILE, actionRisk, dmFooter, dmHolds, isDependencyBot, opsHolds, releaseDraftCheck, safeJson, validateAction, type Normalised } from "./actions";
 import { AgentUnavailable, postDecision, refreshDecisionCard, resendDecisionCard, sendAgentMessage, startSession, taskModel } from "./agents";
 import { PR_HISTORY, addMonths, communityStats, iso, startOfDay } from "./community";
 import { changeBudget, missingEvidence, proposalGuard, repeatEvidence, submitChange } from "./changes";
@@ -570,6 +570,28 @@ async function requestAction(ctx: Ctx, agent: string, sessionId: string, input: 
       const r = await runAuto(ctx, d, "drafted automatically: a maintainer publishes it on GitHub (decision 88)");
       return `${d.id} ${r.ok ? "done" : "failed"}: ${r.result}`;
     }
+  }
+  if (kind === "message.person" && ctx.network.action_kinds[kind]?.auto && declared !== "high" && !member) {
+    // Decision 103: a DM to TSC members and maintainers goes without Matt once these pass;
+    // otherwise it's a card that says what stopped it.
+    const holds = await dmHolds(ctx, agent, n.payload);
+    if (!holds.length) {
+      const payload = { ...n.payload, text: `${n.payload.text as string}\n\n${dmFooter(ctx, agent)}` };
+      const d = await ctx.db.createDecision({ agent, kind, target: n.target, summary: s(input.summary, "summary").slice(0, 200), rationale, risk, payload, session_id: sessionId });
+      const r = await runAuto(ctx, d, "sent automatically: a DM to TSC members and maintainers (decision 103)");
+      return `${d.id} ${r.ok ? "done" : "failed"}: ${r.result}`;
+    }
+    rationale = `${rationale}\n\nNot sent automatically (decision 103): ${holds.join("; ")}.`;
+  }
+  if (kind === "discord.ops" && ctx.network.action_kinds[kind]?.auto && declared !== "high" && !member) {
+    // Decision 103: a post to the internal #agent-ops channel goes without Matt once these pass.
+    const holds = await opsHolds(ctx, agent, n.payload);
+    if (!holds.length) {
+      const d = await ctx.db.createDecision({ agent, kind, target: n.target, summary: s(input.summary, "summary").slice(0, 200), rationale, risk, payload: n.payload, session_id: sessionId });
+      const r = await runAuto(ctx, d, "posted automatically to #agent-ops (decision 103)");
+      return `${d.id} ${r.ok ? "done" : "failed"}: ${r.result}`;
+    }
+    rationale = `${rationale}\n\nNot posted automatically (decision 103): ${holds.join("; ")}.`;
   }
   if (kind === "spec.change") {
     // Rule 5: a member may ask about the network, never set changing it going.

@@ -39,7 +39,11 @@ feature easier.
    (decision 87), which the gateway alone creates to approve a maintainer's low-risk PR
    once every gate in `config/review.yaml` passes; it never merges, and
    `github.release_draft` (decision 88), Felix's proposed release, which the gateway
-   only ever creates as a draft for a maintainer to publish on GitHub. Adding another
+   only ever creates as a draft for a maintainer to publish on GitHub, and
+   `message.person` (decision 103), a Discord DM to TSC members and maintainers, once a
+   day per person, after the gateway checks who it goes to and the text, and
+   `discord.ops` (decision 103), a post to the internal #agent-ops channel, up to 5 a day
+   per agent and never Ada's. Adding another
    `auto` kind is Matt's decision.
 4. **Agents never block.** `request_action` returns a decision id at once.
 5. **Owner rights** come only from the `OWNER_TELEGRAM_ID` and `OWNER_DISCORD_ID`

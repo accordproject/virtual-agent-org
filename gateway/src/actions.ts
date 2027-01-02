@@ -5,7 +5,7 @@
 
 import { CHANGE_TYPES, EVIDENCE_ID, MEASURES, OWNER_TYPES, changeRisk, startChange } from "./changes";
 import type { ActionKind, MaintainerGroup, Person } from "./config";
-import type { Ctx } from "./context";
+import { cap, type Ctx } from "./context";
 import type { Decision } from "./db";
 import { bareRefs, linkGitHubRefs } from "./discord";
 import { parseTarget, type DraftRelease, type RepoRef } from "./github";
@@ -1071,6 +1071,53 @@ const messagePerson: ActionSpec = {
     return { ok: true, result: `Sent a Discord DM to ${m.names.join(", ")}` };
   },
 };
+
+/**
+ * Decision 103: why a DM can't go without Matt, or nothing. Every recipient must be a TSC
+ * member or maintainer with a Discord id, the text must look finished, and nobody may have
+ * had a DM from this agent in the last day (a redraft would otherwise send twice).
+ */
+export async function dmHolds(ctx: Ctx, agent: string, payload: Payload): Promise<string[]> {
+  const holds: string[] = [];
+  const to = (payload.to as string[]) ?? [];
+  for (const name of to) {
+    const p = findPerson(ctx, name);
+    if (!p?.discord) holds.push(`${name} has no Discord id, so it's sent by hand`);
+    else if (!p.roles.some((r) => r === "tsc_member" || r === "maintainer")) holds.push(`${name} isn't a TSC member or maintainer`);
+  }
+  const marker = String(payload.text ?? "").replace(/```[\s\S]*?```/g, "").match(DRAFT_MARKER);
+  if (marker) holds.push(`the text looks unfinished ("${marker[0]}")`);
+  const recent = new Set((await ctx.db.executedToday(agent, "message.person")).flatMap((d) => (safeJson(d.payload).to as string[]) ?? []));
+  for (const name of to) if (recent.has(name)) holds.push(`${name} already had a DM from ${cap(agent)} in the last 24 hours`);
+  return holds;
+}
+
+/** Decision 103: at most this many automatic #agent-ops posts per agent a day. */
+export const OPS_DAILY = 5;
+
+/**
+ * Decision 103: why an #agent-ops post can't go without Matt, or nothing. Ada's go to
+ * Matt (rule 1), and so does a post that can't ping everyone it names, looks unfinished,
+ * or would be over the agent's daily limit.
+ */
+export async function opsHolds(ctx: Ctx, agent: string, payload: Payload): Promise<string[]> {
+  const holds: string[] = [];
+  if (agent === "ada") holds.push("Ada's posts always need approval");
+  // A team's members without a Discord id are expected; someone named on their own isn't.
+  const inTeams = new Set(((payload.groups as string[] | undefined) ?? []).flatMap((t) => findGroup(ctx, t)?.maintainers.map((l) => findPerson(ctx, l)?.name ?? l) ?? []));
+  const notPinged = ((payload.not_pinged as string[] | undefined) ?? []).filter((n) => !inTeams.has(n));
+  if (notPinged.length) holds.push(`${notPinged.join(", ")} can't be pinged (not in people.yaml or the registry with a Discord id)`);
+  const marker = String(payload.text ?? "").match(DRAFT_MARKER);
+  if (marker) holds.push(`the text looks unfinished ("${marker[0]}")`);
+  if ((await ctx.db.executedToday(agent, "discord.ops")).length >= OPS_DAILY) holds.push(`${cap(agent)} has already posted ${OPS_DAILY} times in the last 24 hours`);
+  return holds;
+}
+
+/** The line an automatic DM ends with, so the recipient knows nobody checked it first. */
+export function dmFooter(ctx: Ctx, agent: string): string {
+  const title = ctx.network.agents[agent]?.title;
+  return `-# Sent automatically by ${cap(agent)}${title ? ` (${title})` : ""}, an Accord Project agent.`;
+}
 
 // ---- the self-improvement loop ------------------------------------------------
 

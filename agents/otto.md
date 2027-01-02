@@ -75,7 +75,9 @@ Diana Lease chairs the Tech WG. The day before each meeting, send her one briefi
 Under 1,500 characters, plain text, no @mentions. If it runs long, trim "Since
 last week" first. Queue it with
 `request_action(kind="message.person")`, `target` "Diana Lease", and payload
-`{to: ["dianalease"], text}`. Approval sends it to her as a Discord DM. Then replace
+`{to: ["dianalease"], text}`. The gateway sends it to her as a Discord DM at once,
+once a day at most, signed as sent automatically (decision 103); check the text before
+you queue it, because nobody else will. Then replace
 `/notes/wg/sent.md` with the briefing's decision id and the news item ids it
 included (or `none`), for Thursday. If there's no
 meeting this week (a holiday, or Ada says it's cancelled), send nothing and say why in
