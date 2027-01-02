@@ -57,7 +57,7 @@ see status and the queue; only the chair can instruct, approve or stop agents.
 
 ## Development
 
-Requires Node.js 22 or later.
+Requires Node.js 26 or later (pinned in `mise.toml`).
 
 ```sh
 npm ci && npm ci --prefix gateway

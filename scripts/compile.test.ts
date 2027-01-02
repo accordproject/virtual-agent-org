@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { compile, cronTime, peopleOf, validate } from "./compile";
+import { clockChangeProblem, compile, cronTime, peopleOf, validate } from "./compile";
+import { clockChanges } from "./clock";
 import { loadAll } from "./lib";
 
 const withPeople = (people: object[], peopleIds: object, areas: object = {}) =>
@@ -333,4 +334,26 @@ test("validate keeps maintainers' approvals at medium risk or below (decision 89
   const permissions = { ...cfg.permissions, maintainer_approval_max_risk: "high" as "medium" };
   assert.ok(validate({ ...cfg, permissions }).includes('maintainer_approval_max_risk must be none, low or medium, not "high"'));
   assert.equal(compile(cfg).maintainer_approval_max_risk, "medium");
+});
+
+test("clockChangeProblem refuses a schedule in the hour the clocks change, in any cron form", () => {
+  const london = clockChanges("Europe/London", new Date("2027-01-01T00:00:00Z"));
+  assert.equal(
+    clockChangeProblem("30 1 * * *", london),
+    "runs at 01:30 on 2027-03-28, which the clocks skip (and 1 more clock-change time): move it out of the hour from 01:00 local",
+  );
+  // The old check only caught a bare 1, 2 or 3 in the hour field.
+  assert.match(clockChangeProblem("0 01 * * *", london) ?? "", /which the clocks skip/);
+  assert.match(clockChangeProblem("0 0,1 * * *", london) ?? "", /which the clocks skip/);
+  // 02:00 and 03:00 are ordinary hours in London, and a cron the parser refuses is left to the other checks.
+  assert.equal(clockChangeProblem("0 2 * * *", london), null);
+  assert.equal(clockChangeProblem("0 8 * * MON", london), null);
+});
+
+test("validate refuses a schedule in the clock-change hour", () => {
+  const cfg = loadAll();
+  const schedules = { schedules: [...cfg.schedules.schedules, { ...cfg.schedules.schedules[0], name: "night", cron: "0 01 * * *" }] };
+  const errs = validate({ ...cfg, schedules }, new Date("2027-01-01T00:00:00Z"));
+  assert.ok(errs.some((e) => e.startsWith("schedule night: runs at 01:00 on 2027-03-28, which the clocks skip")), errs.join("\n"));
+  assert.deepEqual(validate(cfg, new Date("2027-01-01T00:00:00Z")), []);
 });

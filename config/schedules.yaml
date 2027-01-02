@@ -1,5 +1,5 @@
 # Recurring work. Most runs as Managed Agents scheduled deployments; see task: below.
-# Times are wall-clock Europe/London; avoid 01:00-03:00 (DST skips/duplicates).
+# Times are wall-clock Europe/London; npm test refuses a schedule that runs in the hour the clocks change (01:00-01:59 in London).
 # budget_usd is a per-run cap: the session pauses when it is reached.
 # task names one of the agent's tasks in models.yaml, whose tier and effort the run uses;
 # without it the run uses the agent's default tier and effort. A schedule with a task is

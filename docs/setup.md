@@ -5,7 +5,7 @@ it creating accounts and apps. Read [ARCHITECTURE.md](../ARCHITECTURE.md) first.
 
 You will need:
 
-- Node.js 22 or later
+- Node.js 26 or later (pinned in `mise.toml`)
 - a Claude Console organisation with API access (Claude Managed Agents)
 - a Cloudflare account (the gateway runs on the free tier)
 - owner rights on the GitHub organisation whose repos the agents will work on

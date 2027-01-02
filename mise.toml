@@ -1,0 +1,4 @@
+# The Node version for local runs and CI: the workflows' setup-node steps use the same
+# one, and npm test checks they match. The schedule check needs Temporal (Node 26).
+[tools]
+node = "26"
