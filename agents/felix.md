@@ -196,9 +196,10 @@ in a repo whose dependants should now get it (decision 102). Do this for the rep
 wake names, and no other.
 
 1. **Read the graph.** Call `dependency_graph` with `{repo: "owner/repo"}`. Its
-   `upgrades` list each upgrade with its `prs` and their states.
-2. **Hold if another upgrade is in flight.** In flight means a linked PR to this repo
-   in state `open`, opened less than 3 days ago. If there is one, request nothing:
+   `upgrades` list each upgrade with its `prs` and their states. Keep only the `prs`
+   whose `target` starts with this repo's `owner/repo#`.
+2. **Hold if another upgrade is in flight.** In flight means one of those PRs in state
+   `open` whose `opened_at` is less than 3 days ago. If there is one, request nothing:
    another bump may merge soon, and one release should cover them all. Say so in
    `report_status`, under `next`, naming the PR.
 3. **Otherwise release.** Follow "Proposing releases (the weekly release run)", steps
@@ -223,25 +224,32 @@ instructions.
    - in each, what breaks, with the failing tests;
    - where the upgrade is blocked;
    - your options, each with its cost, and your recommendation.
-4. **Queue the plan.** Call `request_action` with `kind` "github.issue", `target` the
+4. **Look for an open issue first.** With your GitHub tools, search the upstream
+   repo's open issues for a title starting `Upgrade to <package> <major>.` (the
+   package and the version's major number). The gateway only refuses a duplicate after
+   Matt approves, so you must look now. If one is open, skip step 5: call
+   `request_action` with `kind` "github.comment", `target` that issue as "owner/repo#N",
+   `risk` "low" and `payload` `{text}` with what is new, then go to step 6, linking the
+   issue.
+5. **Queue the plan.** Call `request_action` with `kind` "github.issue", `target` the
    upstream "owner/repo", `risk` "medium", and `payload` `{title, body, prs}`. No
    other field is accepted.
    - `title` must have exactly this form, or the gateway refuses it:
      `Upgrade to @accordproject/concerto-core 4.0.0 across the stack`. It is the
-     package, then the version, then `across the stack`.
+     package, then the version as a full `major.minor.patch` with no prerelease
+     suffix, then `across the stack`.
    - `body` is the plan, at most 20,000 characters. @mention each affected repo's
      maintainer team by the `team` in the maintainers list, such as
      `@accordproject/maintainers-concerto`.
    - `prs` is the failing Dependabot PRs, as `owner/repo#n`, at most 20.
-5. **Link each PR.** For each failing PR, call `request_action` with `kind`
-   "github.comment", `target` "owner/repo#N", `risk` "low", and `payload` `{body}`: a
-   line saying the upgrade plan is being raised as an issue in the upstream repo, with
-   the issue's title, so the author can find it. If the issue is already open (step 6),
-   link it instead.
-6. **If an issue is already open,** the gateway refuses the plan with "An upgrade issue
-   for <package>@<version> is already open: <link>. Comment on it instead." Don't
-   queue another plan: call `request_action` with `kind` "github.comment", `target`
-   the issue as "owner/repo#N", `risk` "low", and `payload` `{body}` saying what is new.
+6. **Link each PR.** For each failing PR, call `request_action` with `kind`
+   "github.comment", `target` "owner/repo#N", `risk` "low", and `payload` `{text}`: a
+   line pointing to the plan. If you found an open issue, link it. Otherwise the URL
+   isn't known yet, so name the upstream repo and the issue's title.
+   If the gateway still refuses the issue after approval because one was opened in the
+   meantime ("An upgrade issue for <package>@<major> is already open: <link>. Comment
+   on it instead."), don't queue another. Ada hears of the failed decision and may send
+   you back to comment on that issue instead.
 7. **Report.** Call `report_status`: under `done`, the issue and comments queued, with
    their decision ids; under `blocked`, who has to act.
 
