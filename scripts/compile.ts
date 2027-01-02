@@ -7,7 +7,8 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BUILTIN_TOOLS, EFFORTS, FILE_TOOLS, ROOT, loadAll, readText, type ReviewYaml } from "./lib";
-import { clockChanges, parseCron, runsInClockChanges, type ClockChange, type Cron } from "../gateway/src/cron";
+import { parseCron, type Cron } from "../gateway/src/cron";
+import { clockChanges, runsInClockChanges, type ClockChange } from "./clock";
 import { REPOS_MARKER, REPO_RE } from "./repos";
 import { KIND_LABELS } from "../gateway/src/review";
 

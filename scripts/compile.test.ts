@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { clockChangeProblem, compile, cronTime, peopleOf, validate } from "./compile";
-import { clockChanges } from "../gateway/src/cron";
+import { clockChanges } from "./clock";
 import { loadAll } from "./lib";
 
 const withPeople = (people: object[], peopleIds: object, areas: object = {}) =>
