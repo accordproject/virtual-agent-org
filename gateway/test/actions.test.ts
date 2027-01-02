@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ACTIONS, ActionInvalid, firstResponseProblems, releaseTagProblem, validateAction } from "../src/actions";
 import { NETWORK as COMPILED } from "../src/config";
 import type { Ctx } from "../src/context";
+import { approve } from "../src/controls";
 import { executeDecision } from "../src/executors";
 import type { DraftRelease } from "../src/github";
 import { decisionCard, discordCard, discordCardFits } from "../src/format";
@@ -515,6 +516,11 @@ describe("github.issue: Felix's upgrade plan (decision 102)", () => {
     const d = await ctx.db.createDecision({ agent: "felix", kind: "github.issue", target: n.target, summary: "s", rationale: "r", risk: "medium", payload: n.payload });
     return executeDecision(ctx, d);
   };
+  const describeText = (ctx: Ctx) => {
+    const n = validateAction(ctx, "github.issue", REPO, payload);
+    return [...ACTIONS["github.issue"].describe(n.target, n.payload).lines, ...ACTIONS["github.issue"].describe(n.target, n.payload).blocks.map((b) => b.text)].join("\n");
+  };
+
   it("validates the title format, the PRs' scope and unknown fields", () => {
     const { ctx } = testCtx();
     expect(validateAction(ctx, "github.issue", REPO, payload)).toEqual({ target: REPO, payload });
@@ -528,11 +534,6 @@ describe("github.issue: Felix's upgrade plan (decision 102)", () => {
     ]);
     expect(describeText(ctx)).toContain(`Open an issue in ${REPO}: ${TITLE}`);
   });
-
-  const describeText = (ctx: Ctx) => {
-    const n = validateAction(ctx, "github.issue", REPO, payload);
-    return [...ACTIONS["github.issue"].describe(n.target, n.payload).lines, ...ACTIONS["github.issue"].describe(n.target, n.payload).blocks.map((b) => b.text)].join("\n");
-  };
 
   it("opens the issue and marks the PRs planning, and is never auto", async () => {
     expect(COMPILED.action_kinds["github.issue"]).toMatchObject({ risk: "medium", executor: "github" });
@@ -556,6 +557,42 @@ describe("github.issue: Felix's upgrade plan (decision 102)", () => {
     expect(gh.issues).toHaveLength(1);
     state = "closed";
     expect((await run(ctx)).result).toBe("Opened https://github.com/accordproject/concerto/issues/2");
+  });
+
+  it("opens a new issue when the earlier one is gone (404 or 410)", async () => {
+    for (const status of ["404", "410"]) {
+      const gh = fakeGitHub() as any;
+      const { ctx } = testCtx({ dryRun: false, github: async () => gh });
+      await run(ctx);
+      gh.issueState = async () => {
+        throw new Error(`GitHub GET /repos/x: ${status} `);
+      };
+      expect((await run(ctx)).result, status).toBe("Opened https://github.com/accordproject/concerto/issues/2");
+    }
+  });
+
+  it("fails, and opens nothing, when GitHub can't say whether the earlier issue is open", async () => {
+    const gh = fakeGitHub() as any;
+    const { ctx } = testCtx({ dryRun: false, github: async () => gh });
+    await run(ctx);
+    gh.issueState = async () => {
+      throw new Error("GitHub GET /repos/x: 500 ");
+    };
+    const n = validateAction(ctx, "github.issue", REPO, payload);
+    const d = await ctx.db.createDecision({ agent: "felix", kind: "github.issue", target: n.target, summary: "s", rationale: "r", risk: "medium", payload: n.payload });
+    await approve(ctx, d.id);
+    expect(await ctx.db.getDecision(d.id)).toMatchObject({ status: "failed", result: expect.stringContaining("500") });
+    expect(gh.issues).toHaveLength(1);
+  });
+
+  it("names the issue's URL when recording it fails after it was opened", async () => {
+    const gh = fakeGitHub() as any;
+    const { ctx } = testCtx({ dryRun: false, github: async () => gh });
+    ctx.db.recordUpgradeIssue = async () => {
+      throw new Error("D1 down");
+    };
+    await expect(run(ctx)).rejects.toThrow("Opened https://github.com/accordproject/concerto/issues/1, but recording it failed: D1 down");
+    expect(gh.issues).toHaveLength(1);
   });
 
   it("does nothing in a dry run", async () => {

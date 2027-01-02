@@ -870,8 +870,7 @@ const githubIssue: ActionSpec = {
   async execute(ctx, d, { target, payload }) {
     if (ctx.dryRun) return { ok: true, result: `DRY RUN: would ${d.kind} ${target}` };
     const title = payload.title as string;
-    const m = title.match(UPGRADE_TITLE);
-    if (!m) return { ok: false, result: "The title doesn't match the upgrade-plan format." };
+    const m = title.match(UPGRADE_TITLE)!; // validate checked it, and execution checks again
     const key = `${m[1]}@${m[2]}`.toLowerCase();
     const gh = await ctx.github();
     const earlier = await ctx.db.upgradeIssue(key);
@@ -881,14 +880,20 @@ const githubIssue: ActionSpec = {
       try {
         state = (await gh.issueState({ owner, repo, number: earlier.number })).state;
       } catch (e) {
-        if (!/: 404 /.test(String(e))) throw e; // gone: open a new one
+        if (!/: (404|410) /.test(String(e))) throw e; // deleted: open a new one
       }
       if (state === "open") return { ok: false, result: `An upgrade issue for ${key} is already open: ${earlier.url}. Comment on it instead.` };
     }
     const ref = parseTarget(target)!;
     const issue = await gh.createIssue(ref, title, payload.body as string);
-    await ctx.db.recordUpgradeIssue(key, target, issue.number, issue.html_url);
-    for (const pr of (payload.prs as string[] | undefined) ?? []) await ctx.db.setUpgradePrState(pr, "planning");
+    try {
+      await ctx.db.recordUpgradeIssue(key, target, issue.number, issue.html_url);
+      for (const pr of (payload.prs as string[] | undefined) ?? []) await ctx.db.setUpgradePrState(pr, "planning");
+    } catch (e) {
+      // The issue exists; say where, so nobody opens a second one by hand.
+      await ctx.db.audit({ agent: d.agent, event_type: "gateway.upgrade_issue_record_failed", detail: { id: d.id, url: issue.html_url, error: String(e) } });
+      throw new Error(`Opened ${issue.html_url}, but recording it failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
     return { ok: true, result: `Opened ${issue.html_url}` };
   },
 };
