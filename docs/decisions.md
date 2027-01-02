@@ -1436,3 +1436,35 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
 - Not chosen: a gateway that fills the template's slots in code, which was fixed to a
   set layout and needed a deck format of its own; and writing to the org's Google Drive,
   which needs a credential for a shared account.
+
+**102. Dependency upgrades across the stack** · RESOLVED
+
+- In-scope repos now depend on each other's releases (concerto, then concerto-codegen
+  and markdown-transform, then template-engine, then template-playground), and nothing
+  moved a release up the stack. Design:
+  `docs/superpowers/specs/2027-01-02-dependency-upgrades-design.md`.
+- Dependabot opens the bump PRs. Each in-scope repo that uses an `@accordproject`
+  package gets a `dependabot.yml` that watches only `@accordproject/*`, daily, as one
+  grouped PR. GitHub generates the lockfile; an agent never writes one. Not chosen:
+  Felix writing the files (an agent-written lockfile nobody can read), or a workflow in
+  each repo regenerating the lockfile.
+- The gateway keeps the dependency graph live in D1. It builds it from every
+  `package.json` on each in-scope repo's default branch, and refreshes it on push,
+  on release and in the daily check. A read-only `dependency_graph` tool serves Felix,
+  Ada and Vera. Not chosen: a generated config file, which would churn with every bump,
+  or Felix working the graph out each run.
+- Risk exception: a PR by `dependabot[bot]` that changes only `package.json` and npm
+  lockfiles, and whose manifests change nothing but the versions of existing
+  `@accordproject/*` dependencies, is medium rather than high, so a maintainer of the
+  repo can approve it (decision 89). Anything else stays high.
+- A bump that carries a fix from Felix stays high, and only the owner approves its
+  merge. On a Dependabot PR, `github.fix_pr` may change code but no dependency file.
+- Qualifying bump cards go to the repo's maintainers only. They go to the owner at once
+  if no maintainer can decide, or after three days undecided.
+- When a bump breaks CI and a small fix won't do, Felix writes a plan and requests a
+  `github.issue` (new, medium, which upstream maintainers may approve) in the upstream
+  repo, naming the affected repos' maintainer teams. Maintainers, not the owner, decide
+  the approach.
+- Felix's release run treats a merged `@accordproject` bump as releasable (patch, or
+  minor across an upstream major). A merged bump in a repo with in-scope dependants
+  queues a prompt `release_after_bump` wake.
