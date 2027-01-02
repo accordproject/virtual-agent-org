@@ -14,9 +14,9 @@
 discord_approval_max_risk: medium
 
 # Decision 89: maintainers in the TSC registry may approve or reject decisions on their
-# own area's repos from Discord, up to this risk: merges, closes, comments, docs PRs and
-# CI fixes, never their own PR. They get the cards as DMs. Everything else, and every
-# high-risk decision, stays with the owner. One of: none (off), low, medium. Never high.
+# own area's repos from Discord, up to this risk: merges, closes, comments, docs PRs,
+# CI fixes and upgrade issues, never their own PR. They get the cards as DMs. Everything
+# else, and every high-risk decision, stays with the owner. One of: none (off), low, medium. Never high.
 maintainer_approval_max_risk: medium
 
 # Where approval cards go. discord: cards you can approve in Discord go only to
@@ -69,6 +69,9 @@ action_kinds:
   # Opens a PR updating AGENTS.md, CONTRIBUTING.md, REVIEWING.md or CLAUDE.md. The PR
   # then needs a maintainer's review like any other.
   github.docs_pr:      { risk: medium, executor: github }
+  # Opens Felix's upgrade-plan issue for a release (decision 102): one per package and
+  # major version, refused while an earlier one is open. Never auto.
+  github.issue:        { risk: medium, executor: github }
   vimeo.publish:       { risk: medium, executor: vimeo }    # title, description and (if asked) make public
   wordpress.publish:   { risk: medium, executor: manual }
   linkedin.post:       { risk: medium, executor: manual }   # decision 8: drafts go to Telegram, owner posts
@@ -148,7 +151,7 @@ agents:
     mcp_servers:
       github: { mode: read }
     builtin_tools: [read, write, edit, glob, bash, web_fetch]
-    requestable: [github.fix_pr, github.release_draft, discord.announce]
+    requestable: [github.fix_pr, github.release_draft, github.issue, github.comment, discord.announce]
   nell:
     mcp_servers: {}
     builtin_tools: [read, write, edit, glob, web_search, web_fetch]

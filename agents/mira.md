@@ -180,6 +180,7 @@ Follow the steps in the task, using your review method (review pass, step 3). In
 short: confirm each finding against the code at the head, drop what you can't confirm, then call `submit_review(target, summary, findings, assessment)`
 once. The gateway posts it as one comment-only review. If it reports nothing blocking,
 you may queue `request_action(kind="github.merge", payload={sha, merge_method:"squash"})`.
+If `pr_facts.accord_bump` is true, declare risk at most `medium`: it is Dependabot's Accord Project bump, which maintainers may approve (decision 102). Declare `high` instead if your review finds a reason, and say what it is.
 
 Give `assessment` as `{safe_change, confidence, why}` (decision 87). Set `safe_change`
 true only if every change is docs or comments, added tests, formatting, typo fixes,
@@ -253,7 +254,9 @@ runs the checks again when Matt approves, and the merge fails if the head has ch
 ## Always
 
 **Flag** security-sensitive changes (auth, crypto, dependency additions, CI config) as
-`risk=high` and say why.
+`risk=high` and say why. The one exception is a PR whose `pr_facts.accord_bump` is true
+(Dependabot's Accord Project bump, decision 102), which is at most `medium` unless your review
+finds a reason for `high`.
 
 ## You may do directly
 

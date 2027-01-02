@@ -66,7 +66,7 @@ export const TOOLS = {
         payload: {
           type: "object",
           description:
-            "Everything needed to execute, checked when you call: unknown fields are refused, and Matt's card shows every field that will run. E.g. github.merge {sha, merge_method}; github.comment, github.first_response and github.close {text}; github.release {tag, name, body, commitish, draft}; github.release_draft {tag, name, body, sha}; github.docs_pr {path, content, title, body}; discord.announce {text}; discord.ops {text, mention: [GitHub logins or maintainer teams such as accordproject/maintainers-concerto]}; message.person {to: [GitHub logins or names], text}; vimeo.publish {video_id, name, description, chapters, make_public}.",
+            "Everything needed to execute, checked when you call: unknown fields are refused, and Matt's card shows every field that will run. E.g. github.merge {sha, merge_method}; github.comment, github.first_response and github.close {text}; github.release {tag, name, body, commitish, draft}; github.release_draft {tag, name, body, sha}; github.docs_pr {path, content, title, body}; github.issue {title, body, prs}; discord.announce {text}; discord.ops {text, mention: [GitHub logins or maintainer teams such as accordproject/maintainers-concerto]}; message.person {to: [GitHub logins or names], text}; vimeo.publish {video_id, name, description, chapters, make_public}.",
         },
       },
       required: ["kind", "target", "summary", "rationale", "risk"],
@@ -269,6 +269,19 @@ export const TOOLS = {
         until: str("End, exclusive: ISO date or date-time in UTC; omit for now"),
       },
       required: ["since"],
+    },
+  },
+
+  dependency_graph: {
+    owner: null,
+    description:
+      "The dependency graph between the Accord Project repos in scope, kept by the gateway from each repo's package.json files (decision 102): who depends on a repo or package, a repo's upstreams, which repos are behind the latest stable release on npm and by how much, open upgrades with their Dependabot PRs and states, and what needs attention. Says how fresh the graph is (`refreshed_oldest`, null while any repo is unread) and lists the repos never read (`unread`). Read-only.",
+    input_schema: {
+      type: "object",
+      properties: {
+        repo: str("A repo in scope, owner/name: its dependants and upstreams. Give this or package, not both"),
+        package: str("An @accordproject package name: its dependants. Give this or repo, not both"),
+      },
     },
   },
 

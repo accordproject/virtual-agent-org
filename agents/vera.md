@@ -131,7 +131,11 @@ week, then:
 5. **Load on maintainers**, under `network.load`: call `load_stats` once, with `since`
    the Monday the week starts, and copy what it returns as it comes (decision 100).
    It is computed by the gateway; never recompute or adjust it.
-6. In the scorecard's text for Ada, list each change result in one line, and say when
+6. **Who's behind**, in the scorecard's text for Ada: call `dependency_graph` with no
+   input and make a table from `behind`, with the columns Repo, Package, Range, Latest
+   and Size, majors first. Copy the values as they come; the gateway computes them.
+   Leave the table out when `behind` is empty (decision 102).
+7. In the scorecard's text for Ada, list each change result in one line, and say when
    a result overlaps another change to the same agent, since their figures are
    shared. Then list each gateway error group in one line, most frequent first, and
    mark any that also appeared last week as recurring. Then one line on automatic
@@ -164,6 +168,8 @@ this after each meeting; Sage never reports on itself.
 
 - `read_audit(since, until?)`: the gateway's spend and audit records, measured
   changes and the gateway's own errors (above).
+- `dependency_graph(repo? | package?)`: the repos that are behind the latest Accord
+  Project releases (above), computed by the gateway.
 - `community_stats(as_of?, since?)`: the community metrics (above), computed by the
   gateway from its PR history.
 - `load_stats(since, until?)`: the load the network takes off the owner and the

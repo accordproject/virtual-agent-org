@@ -7,6 +7,7 @@ import { PR_HISTORY, addMonths, communityStats, iso, startOfDay } from "./commun
 import { changeBudget, missingEvidence, proposalGuard, repeatEvidence, submitChange } from "./changes";
 import { cap, type Ctx } from "./context";
 import type { Change, Decision, Review, StartedBy } from "./db";
+import { attention, behind, dependants, loadGraph, upstreams } from "./dependencies";
 import { DECK_RE, startDeck } from "./deck";
 import { ciSensitivePaths, executeDecision, inScope, runAuto } from "./executors";
 import { parseTarget, type RepoRef } from "./github";
@@ -330,6 +331,27 @@ const HANDLERS: Record<ToolName, Handler> = {
     return JSON.stringify(await loadStats(ctx, since, until));
   },
 
+  dependency_graph: async (ctx, { input }) => {
+    const repo = input.repo === undefined ? undefined : s(input.repo, "repo").toLowerCase();
+    const pkg = input.package === undefined ? undefined : s(input.package, "package");
+    if (repo !== undefined && pkg !== undefined) throw new ToolError("Give repo or package, not both");
+    const g = await loadGraph(ctx);
+    if (repo !== undefined && !Object.hasOwn(g.refreshed, repo)) throw new ToolError(`${repo} isn't in the graph`);
+    if (pkg !== undefined && !Object.keys(g.packages).some((n) => n.toLowerCase() === pkg.toLowerCase())) throw new ToolError(`${pkg} isn't in the graph`);
+    const unread = Object.keys(g.refreshed).filter((r) => g.refreshed[r] === null).sort();
+    const refreshed = Object.values(g.refreshed).filter((v): v is string => v !== null).sort();
+    return JSON.stringify({
+      // Null while any repo in scope has never been read: the graph is incomplete.
+      refreshed_oldest: unread.length ? null : refreshed[0] ?? null,
+      unread,
+      ...(repo !== undefined ? { dependants: dependants(g, repo), upstreams: upstreams(g, repo) } : {}),
+      ...(pkg !== undefined ? { dependants: dependants(g, pkg) } : {}),
+      behind: behind(g),
+      attention: await attention(ctx, g),
+      upgrades: (await ctx.db.openUpgrades()).map(({ done_at, ...u }) => u),
+    });
+  },
+
   community_stats: async (ctx, { input }) => {
     const day = (v: unknown, field: string) => {
       const t = Date.parse(`${s(v, field)}T00:00:00Z`);
@@ -514,6 +536,7 @@ async function requestAction(ctx: Ctx, agent: string, sessionId: string, input: 
   if (member) rationale = `⚠ Prompted by ${member.name} (member) via ${member.platform}.\n\n${rationale}`;
   let risk = maxRisk(declared, actionRisk(ctx, kind, n));
   let reviewId: string | undefined;
+  let maintainersOnly = false;
   if (kind === "github.merge") {
     // Decision 35: the gateway checks the PR itself, and refuses rather than queue a merge that can't go ahead.
     const ref = prRef(ctx, n.target);
@@ -531,6 +554,8 @@ async function requestAction(ctx: Ctx, agent: string, sessionId: string, input: 
     const findings = review ? await ctx.db.reviewFindings(review.id) : [];
     rationale = `${rationale}\n\n${mergeCard(f, review, findings)}\n\nGateway checks at ${f.sha.slice(0, 7)} (${f.risk} risk: ${f.risk_reasons.join("; ")}):\n${checklist(checks)}`;
     reviewId = review?.id;
+    // Decision 102: a Dependabot bump of Accord Project packages goes to the maintainers first.
+    maintainersOnly = f.accord_bump;
   }
   if (kind === "github.rerun_ci" || kind === "github.fix_pr") {
     // Decision 63: only for PRs the network tracks, at the head that failed.
@@ -548,8 +573,8 @@ async function requestAction(ctx: Ctx, agent: string, sessionId: string, input: 
       // Whole files written for the task's head would undo commits made since.
       if (!f.sha.startsWith(fix.sha)) throw new ToolError(`Your task was for ${fix.sha.slice(0, 7)}, and the PR has moved on to ${f.sha.slice(0, 7)}. Stop: its CI runs again.`);
       const deps = (n.payload.files as { path: string }[]).map((x) => x.path).filter((p) => DEPENDENCY_FILE.test(p));
-      if (deps.length && !isDependencyBot((await (await ctx.github()).pull(ref)).user)) {
-        throw new ToolError(`Not queued: ${deps.join(", ")} ${deps.length > 1 ? "are dependency files" : "is a dependency file"}, which a fix may change only on a dependency bot's PR.`);
+      if (deps.length) {
+        throw new ToolError(`payload.files: a fix may not change dependency files (${deps.join(", ")}); say in your report what dependency change is needed (decision 102)`);
       }
     }
     // Decision 63: a re-run of failed jobs runs without Matt, once per head, on a tracked PR
@@ -612,6 +637,7 @@ async function requestAction(ctx: Ctx, agent: string, sessionId: string, input: 
     risk,
     payload: n.payload,
     session_id: sessionId,
+    maintainersOnly,
   });
   if (reviewId) await ctx.db.linkMerge(reviewId, d.id);
   const replaced = REPLACEABLE.includes(kind) ? await replaceOpen(ctx, d) : [];

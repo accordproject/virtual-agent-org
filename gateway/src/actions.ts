@@ -541,11 +541,8 @@ const githubApproveCi: ActionSpec = {
 
 // ---- failed CI on tracked PRs (decision 63) ------------------------------------------
 
-/** Dependency manifests and lock files: a fix may change them only on a dependency bot's PR. */
+/** Dependency manifests and lock files: a fix may not change them, on any PR (decision 102). */
 export const DEPENDENCY_FILE = /(^|\/)(package(-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|go\.(mod|sum)|Cargo\.(toml|lock)|pom\.xml|requirements[^/]*\.txt|poetry\.lock|pyproject\.toml|setup\.(py|cfg)|Pipfile(\.lock)?|build\.gradle(\.kts)?|Gemfile(\.lock)?)$/;
-/** The bots whose PRs change dependencies, by their REST login. Any other App, release-please say, is not one. */
-const DEPENDENCY_BOTS = ["dependabot[bot]", "renovate[bot]"];
-export const isDependencyBot = (user: { login: string; type: string } | null | undefined) => user?.type === "Bot" && DEPENDENCY_BOTS.includes(user.login.toLowerCase());
 const FIX_LIMITS = { files: 20, chars: 300_000 };
 /** The most a fork's fix can be, posted as one comment for its author to apply. */
 export const COMMENT_MAX = 65_000;
@@ -827,6 +824,77 @@ const githubDocsPr: ActionSpec = {
       body: `${(payload.body as string | undefined) || d.rationale}\n\n---\nDrafted by an Accord Project agent (${d.id}); needs a maintainer's review like any other PR.`,
     });
     return { ok: true, result: `Opened ${pr.html_url}` };
+  },
+};
+
+/** The title an upgrade-plan issue must have: names the package and the major version. */
+const UPGRADE_TITLE = /^Upgrade to (@accordproject\/[\w.-]+) v?(\d+)\.\d+\.\d+ across the stack$/;
+
+/**
+ * Felix's upgrade plan for a release (decision 102): one issue per package and major
+ * version, opened only after approval. While an earlier one is still open, it refuses
+ * and says to comment there.
+ */
+const githubIssue: ActionSpec = {
+  executor: "github",
+  validate(ctx, target, payload) {
+    const f = new Fields(payload);
+    const ref = repoTarget(ctx, target, f.problems, "none");
+    const title = f.text("title", { required: true, max: 200 });
+    if (title && !UPGRADE_TITLE.test(title)) f.problems.push('payload.title must read "Upgrade to @accordproject/<package> v<major>.<minor>.<patch> across the stack"');
+    const body = f.text("body", { required: true, max: 20_000 });
+    const rawPrs = f.raw("prs") ?? [];
+    const prs: string[] = [];
+    if (!Array.isArray(rawPrs) || rawPrs.length > 20) f.problems.push("payload.prs must be a list of at most 20 pull requests, as owner/repo#n");
+    else
+      rawPrs.forEach((x, i) => {
+        const r = typeof x === "string" ? parseTarget(x.trim()) : null;
+        if (!r?.number) f.problems.push(`payload.prs[${i}] must be a pull request as owner/repo#n`);
+        else if (!inScope(ctx, r)) f.problems.push(`payload.prs[${i}]: ${r.owner}/${r.repo} is not in the configured repos`);
+        else prs.push(refString(r));
+      });
+    f.done();
+    return { target: refString(ref!), payload: compact({ title, body, prs: prs.length ? [...new Set(prs)] : undefined }) };
+  },
+  describe(target, p) {
+    const prs = Array.isArray(p.prs) ? (p.prs as unknown[]).map(String) : [];
+    return withRest(
+      {
+        lines: [`Open an issue in ${target}: ${str(p.title)}`, ...(prs.length ? [`Pull requests: ${prs.join(", ")}`] : [])],
+        blocks: [{ title: "Issue body", text: str(p.body) || "(empty)" }],
+      },
+      p,
+      ["title", "body", "prs"],
+    );
+  },
+  async execute(ctx, d, { target, payload }) {
+    if (ctx.dryRun) return { ok: true, result: `DRY RUN: would ${d.kind} ${target}` };
+    const title = payload.title as string;
+    const m = title.match(UPGRADE_TITLE)!; // validate checked it, and execution checks again
+    const key = `${m[1]}@${m[2]}`.toLowerCase();
+    const gh = await ctx.github();
+    const earlier = await ctx.db.upgradeIssue(key);
+    if (earlier) {
+      const [owner, repo] = earlier.repo.split("/");
+      let state: string | null = null;
+      try {
+        state = (await gh.issueState({ owner, repo, number: earlier.number })).state;
+      } catch (e) {
+        if (!/: (404|410) /.test(String(e))) throw e; // deleted: open a new one
+      }
+      if (state === "open") return { ok: false, result: `An upgrade issue for ${key} is already open: ${earlier.url}. Comment on it instead.` };
+    }
+    const ref = parseTarget(target)!;
+    const issue = await gh.createIssue(ref, title, payload.body as string);
+    try {
+      await ctx.db.recordUpgradeIssue(key, target, issue.number, issue.html_url);
+      for (const pr of (payload.prs as string[] | undefined) ?? []) await ctx.db.setUpgradePrState(pr, "planning");
+    } catch (e) {
+      // The issue exists; say where, so nobody opens a second one by hand.
+      await ctx.db.audit({ agent: d.agent, event_type: "gateway.upgrade_issue_record_failed", detail: { id: d.id, url: issue.html_url, error: String(e) } });
+      throw new Error(`Opened ${issue.html_url}, but recording it failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    return { ok: true, result: `Opened ${issue.html_url}` };
   },
 };
 
@@ -1250,6 +1318,7 @@ export const ACTIONS: Record<string, ActionSpec> = {
   "github.review": githubReview,
   "github.approve_pr": githubApprovePr,
   "github.docs_pr": githubDocsPr,
+  "github.issue": githubIssue,
   "vimeo.publish": vimeoPublish,
   "wordpress.publish": manual,
   "linkedin.post": manual,

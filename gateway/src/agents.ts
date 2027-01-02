@@ -138,12 +138,40 @@ export function discordApprovable(ctx: Ctx, d: Decision): boolean {
  */
 export async function postDecision(ctx: Ctx, d: Decision) {
   // Decision 89: maintainers who may decide it on their own repo get the card too.
-  await postMaintainerCards(ctx, d);
+  const maintainers = await postMaintainerCards(ctx, d);
+  // Decision 102: a Dependabot bump of Accord Project packages goes to the maintainers first;
+  // the owner gets it after 3 days (ownerFallback), or at once if no maintainer could be sent it.
+  if (d.maintainers_only && maintainers.length) return;
+  await sendOwnerCards(ctx, d);
+}
+
+/** Sends the owner the card by the approvals_app path, with an optional first line, and records that they have it. */
+export async function sendOwnerCards(ctx: Ctx, d: Decision, note?: string) {
   const app = ctx.network.approvals_app ?? "both";
-  const onDiscord = app !== "telegram" && (await postDiscordCard(ctx, d));
-  if (onDiscord && app === "discord") return;
-  const id = await ctx.tg.send(ctx.ownerChatId, decisionCard(d), { buttons: decisionButtons(d) });
-  await ctx.db.setDecisionMessage(d.id, id);
+  const onDiscord = app !== "telegram" && (await postDiscordCard(ctx, d, note));
+  if (!(onDiscord && app === "discord")) {
+    const text = note ? `${note}\n\n${decisionCard(d)}` : decisionCard(d);
+    const id = await ctx.tg.send(ctx.ownerChatId, text, { buttons: decisionButtons(d) });
+    await ctx.db.setDecisionMessage(d.id, id);
+  }
+  await ctx.db.setOwnerNotified(d.id);
+}
+
+/**
+ * Decision 102: sends the owner each maintainers-only decision that no maintainer has
+ * decided in 3 days, once. Returns how many it sent. One failing card doesn't stop the rest.
+ */
+export async function ownerFallback(ctx: Ctx): Promise<number> {
+  let sent = 0;
+  for (const d of await ctx.db.openMaintainerOnly(3)) {
+    try {
+      await sendOwnerCards(ctx, d, "No maintainer has decided this in 3 days.");
+      sent++;
+    } catch (e) {
+      await ctx.db.audit({ agent: d.agent, event_type: "gateway.owner_fallback_error", detail: { id: d.id, error: String(e) } });
+    }
+  }
+  return sent;
 }
 
 /**
@@ -156,10 +184,11 @@ export async function resendDecisionCard(ctx: Ctx, d: Decision): Promise<number>
 }
 
 /** DMs the owner the card in Discord, for decisions they may approve there. True if it was delivered. */
-export async function postDiscordCard(ctx: Ctx, d: Decision): Promise<boolean> {
+export async function postDiscordCard(ctx: Ctx, d: Decision, note?: string): Promise<boolean> {
   if (!ctx.dc || !ctx.ownerDiscordId || !discordApprovable(ctx, d)) return false;
   try {
-    const m = await ctx.dc.dm(ctx.ownerDiscordId, discordCard(d));
+    const card = discordCard(d);
+    const m = await ctx.dc.dm(ctx.ownerDiscordId, note ? { ...card, content: `${note}\n${card.content}` } : card);
     await ctx.db.setDiscordMessage(d.id, m.channelId, m.messageId);
     return true;
   } catch (e) {

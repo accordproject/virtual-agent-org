@@ -27,8 +27,10 @@ feature easier.
    publishing, posting, emailing, messaging a named person, deleting, spending, and
    spec or permission changes all go through `request_action`, which queues a decision.
    The gateway executes it only after Matt approves, or, for a low or medium-risk
-   merge, close, comment, docs PR or CI fix on a repo in their area, a maintainer
-   from the TSC registry approves it in Discord (decision 89).
+   merge, close, comment, docs PR, CI fix or upgrade issue on a repo in their area, a
+   maintainer from the TSC registry approves it in Discord (decision 89). A bump card
+   for maintainers only reaches Matt after three days undecided, or at once if no
+   maintainer can decide it (decision 102).
 3. **Never go ahead by default** on anything that needs Matt's approval. The `auto`
    action kinds are `github.approve_ci` (decision 20), whose file check sends risky PRs
    to Matt instead, `github.review` (decision 36), which posts a review check's
@@ -97,7 +99,7 @@ Matt writes British English. Keep messages plain and short.
 | `skills/pr-review/` | Mira's review method (decision 69), written to the shared memory store at deploy; `NOTICE.md` credits its sources |
 | `scripts/compile.ts` | Validates config and writes `gateway/src/generated/network.json` |
 | `scripts/deploy.ts` | Creates or updates agents, vaults, memory stores and deployments; writes `deployed.json` |
-| `gateway/src/` | The Worker: `index.ts` routes, `tools.ts` custom tools (defined in `toolDefs.ts`, input checked by `schema.ts`), `actions.ts` one spec per action kind (check, card, run), `executors.ts` dispatch, `review.ts` PR facts, risk and merge checks, `workflows.ts` workflow safety, `risk.ts` risk levels, `agents.ts` sessions and cards, `sessions.ts` event processing and housekeeping, `followUp.ts` waking Ada about blocked tasks and failed decisions, `githubEvents.ts` GitHub events (lapsing decisions, merge card refreshes, Mira's wakes, Felix's release announcements, the daily check), `changes.ts` the self-improvement loop's changes (proposal checks, Mandla's tasks, `submit_change`, measuring), `schedules.ts` and `cron.ts` the schedules the gateway runs itself (decision 67), `community.ts` the PR history and Vera's community metrics (decision 76), `autoApprove.ts` approving maintainers' low-risk PRs (decision 87), `load.ts` Vera's report of the load the network takes off maintainers (decision 100), `deck.ts` the weekly update as slides (decision 101) |
+| `gateway/src/` | The Worker: `index.ts` routes, `tools.ts` custom tools (defined in `toolDefs.ts`, input checked by `schema.ts`), `actions.ts` one spec per action kind (check, card, run), `executors.ts` dispatch, `review.ts` PR facts, risk and merge checks, `workflows.ts` workflow safety, `risk.ts` risk levels, `agents.ts` sessions and cards, `sessions.ts` event processing and housekeeping, `followUp.ts` waking Ada about blocked tasks and failed decisions, `githubEvents.ts` GitHub events (lapsing decisions, merge card refreshes, Mira's wakes, Felix's release announcements, the daily check), `changes.ts` the self-improvement loop's changes (proposal checks, Mandla's tasks, `submit_change`, measuring), `schedules.ts` and `cron.ts` the schedules the gateway runs itself (decision 67), `community.ts` the PR history and Vera's community metrics (decision 76), `autoApprove.ts` approving maintainers' low-risk PRs (decision 87), `load.ts` Vera's report of the load the network takes off maintainers (decision 100), `deck.ts` the weekly update as slides (decision 101), `dependencies.ts` the dependency graph, its `dependency_graph` tool and upgrade plans, and `npm.ts` the npm registry client (decision 102) |
 | `gateway/test/` | vitest suite with an in-memory D1 and fakes for every external API |
 
 ## Commands
@@ -143,7 +145,7 @@ only for a fork without the workflow, or when a run fails.
 ## Conventions
 
 - **Tests.** Every behaviour change gets a test in the matching `gateway/test/<area>.test.ts`
-  (actions, changes, channels, community, decisions, edge, github, load, review, sessions, tools, vimeo), using
+  (actions, changes, channels, community, decisions, dependencies, edge, github, load, review, sessions, tools, vimeo), using
   `makeTestCtx()` from `helpers.ts`. Fakes record calls; never hit real APIs in
   tests.
 - **Fetch binding.** Workers reject `fetch` called with the wrong `this`, so every
@@ -206,6 +208,11 @@ only for a fork without the workflow, or when a run fails.
     outputs with `GET /v1/files?scope_id=` and the list's field names, and uploading the
     template (`uploadFile`). Outputs can take a few seconds to be listed after the session
     goes idle; the gateway looks four times over six seconds (`OUTPUT_WAIT` in `deck.ts`);
+  - dependency upgrades (decision 102): the `push` webhook payload (`normalise` in
+    `githubEvents.ts`); npm's abbreviated-metadata endpoint (`npm.ts`); the GraphQL
+    author login `dependabot` with `__typename: "Bot"`; Dependabot's group branch name
+    (`ACCORD_BUMP_BRANCH` in `review.ts`); the recursive git-tree read on large
+    monorepos (`manifestPaths`); and `createIssue`;
   - release announcements (decision 97): the `release` webhook's `published` payload
     (`normalise` in `githubEvents.ts`) and `releaseByTag` in `github.ts`. The App must
     be subscribed to Release events.

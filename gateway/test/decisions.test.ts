@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest";
 import { approve, markDone, reject, stop } from "../src/controls";
 import { handleTool, ToolError } from "../src/tools";
 import { decisionButtons, decisionCard } from "../src/format";
-import { postDecision } from "../src/agents";
+import { ownerFallback, postDecision } from "../src/agents";
 import { handleUpdate } from "../src/commands";
-import { NETWORK, fakeGitHub, makeTestCtx } from "./helpers";
+import { HEAD, NETWORK, fakeGitHub, makeTestCtx, memoryD1 } from "./helpers";
+import { Db } from "../src/db";
+import { ownerFallbackDaily } from "../src/githubEvents";
+import { maintainerRefusal } from "../src/maintainerApprovals";
 
 describe("request_action", () => {
   it("refuses kinds the agent may not request", async () => {
@@ -518,5 +521,135 @@ describe("listing past 200 rows", () => {
     expect(found).toHaveLength(200);
     expect(found[0].id).toBe("F-6");
     expect(found.at(-1)!.id).toBe("F-205");
+  });
+});
+
+describe("Accord Project bump cards go to maintainers first (decision 102)", () => {
+  const T = "accordproject/concerto#12";
+  const OWNER = "111111111111111111";
+  const ALI = "223456789012345678";
+  const BUMP = '{"name":"x","dependencies":{"@accordproject/concerto-core":"^5.0.0","lodash":"4.17.21"}}';
+  // Ali maintains concerto here, as in the decision 89 tests.
+  const people = NETWORK.people!.map((p) => (p.github === "alikhan" ? { ...p, maintains: ["accordproject/concerto"], areas: ["concerto"] } : p));
+  const setup = (o: { bump: boolean; maintainers?: boolean; app?: "discord" | "telegram" | "both" }) => {
+    const gh = fakeGitHub(
+      o.bump
+        ? { author: "dependabot", authorType: "Bot", headRefName: "dependabot/npm_and_yarn/accordproject-1a2b3c", files: ["package.json", "package-lock.json"] }
+        : {},
+    );
+    Object.assign(gh.fileContents, {
+      "accordproject/concerto@base000:package.json": BUMP,
+      [`accordproject/concerto@${HEAD}:package.json`]: BUMP.replace("^5.0.0", "^5.2.1"),
+    });
+    const d1 = memoryD1();
+    const network = {
+      ...NETWORK,
+      people: o.maintainers === false ? people.filter((p) => p.github !== "alikhan") : people,
+      maintainer_approval_max_risk: "medium" as const,
+      approvals_app: o.app ?? "both",
+      review_check_required: true,
+    };
+    return { gh, d1, ...makeTestCtx({ db: new Db(d1), network, dryRun: false, github: async () => gh as any }) };
+  };
+  const queueMerge = async (ctx: any, fakes: any) => {
+    await handleTool(ctx, "mira", "sesn_review", "request_review_check", { target: T, sha: HEAD, findings: [] });
+    const sid = Object.keys(fakes.sessions).at(-1)!;
+    await handleTool(ctx, "mira", sid, "submit_review", { target: T, summary: "A clear bump.", findings: [] });
+    return handleTool(ctx, "mira", sid, "request_action", { kind: "github.merge", target: T, summary: "Merge the bump", rationale: "Verified.", risk: "low", payload: { sha: HEAD } });
+  };
+  const toOwner = (fakes: any) => ({ tg: fakes.sent, dm: fakes.dms.filter((m: any) => m.user === OWNER) });
+  const mergeCard = (fakes: any) => fakes.sent.filter((m: any) => m.text.includes("github.merge"));
+
+  it("gives a maintainer who can decide the card and the owner none", async () => {
+    const { ctx, fakes } = setup({ bump: true });
+    expect(await queueMerge(ctx, fakes)).toMatch(/Queued as/);
+    const d = (await ctx.db.listDecisions({ status: "open" })).find((x) => x.kind === "github.merge")!;
+    expect(d).toMatchObject({ maintainers_only: 1, owner_notified_at: null });
+    expect(fakes.dms.filter((m) => m.user === ALI)).toHaveLength(1);
+    expect(toOwner(fakes).dm).toHaveLength(0);
+    expect(mergeCard(fakes)).toHaveLength(0);
+  });
+
+  it("gives the owner the card at once when no maintainer can decide it", async () => {
+    const { ctx, fakes } = setup({ bump: true, maintainers: false });
+    await queueMerge(ctx, fakes);
+    const d = (await ctx.db.listDecisions({ status: "open" })).find((x) => x.kind === "github.merge")!;
+    expect(d.maintainers_only).toBe(1);
+    expect(d.owner_notified_at).not.toBeNull();
+    expect(toOwner(fakes).dm).toHaveLength(1);
+    expect(mergeCard(fakes)).toHaveLength(1);
+  });
+
+  it("still sends an ordinary merge to the owner", async () => {
+    const { ctx, fakes } = setup({ bump: false });
+    await queueMerge(ctx, fakes);
+    const d = (await ctx.db.listDecisions({ status: "open" })).find((x) => x.kind === "github.merge")!;
+    expect(d.maintainers_only).toBe(0);
+    expect(d.owner_notified_at).not.toBeNull();
+    expect(toOwner(fakes).dm).toHaveLength(1);
+    expect(mergeCard(fakes)).toHaveLength(1);
+  });
+
+  it("falls back to the owner after 3 days, with the 3-day line, once only", async () => {
+    const { ctx, fakes, d1 } = setup({ bump: true, app: "telegram" });
+    await queueMerge(ctx, fakes);
+    const d = (await ctx.db.listDecisions({ status: "open" })).find((x) => x.kind === "github.merge")!;
+    expect(await ownerFallback(ctx)).toBe(0);
+    d1.sqlite.prepare("UPDATE decisions SET created_at = datetime('now', '-4 days') WHERE id = ?").run(d.id);
+    expect(await ownerFallback(ctx)).toBe(1);
+    const cards = mergeCard(fakes);
+    expect(cards).toHaveLength(1);
+    expect(cards[0].text.split("\n")[0]).toBe("No maintainer has decided this in 3 days.");
+    expect((await ctx.db.getDecision(d.id))!.owner_notified_at).not.toBeNull();
+    expect(await ownerFallback(ctx)).toBe(0);
+    expect(mergeCard(fakes)).toHaveLength(1);
+  });
+
+  it("sends the fallback card to Discord when that is where the owner approves", async () => {
+    const { ctx, fakes, d1 } = setup({ bump: true, app: "discord" });
+    await queueMerge(ctx, fakes);
+    const d = (await ctx.db.listDecisions({ status: "open" })).find((x) => x.kind === "github.merge")!;
+    d1.sqlite.prepare("UPDATE decisions SET created_at = datetime('now', '-4 days') WHERE id = ?").run(d.id);
+    expect(await ownerFallback(ctx)).toBe(1);
+    expect(toOwner(fakes).dm[0].content.split("\n")[0]).toBe("No maintainer has decided this in 3 days.");
+    expect(mergeCard(fakes)).toHaveLength(0);
+  });
+
+  it("runs the fallback once a day, once it is due, with no webhook involved", async () => {
+    const { ctx, fakes, d1 } = setup({ bump: true, app: "telegram" });
+    await queueMerge(ctx, fakes);
+    d1.sqlite.prepare("UPDATE decisions SET created_at = datetime('now', '-4 days') WHERE kind = 'github.merge'").run();
+    expect(await ownerFallbackDaily(ctx, new Date("2027-01-02T00:00:00Z"))).toBe(0); // before 05:30 local: not due
+    expect(mergeCard(fakes)).toHaveLength(0);
+    expect(await ownerFallbackDaily(ctx, new Date("2027-01-02T12:00:00Z"))).toBe(1);
+    expect(mergeCard(fakes)).toHaveLength(1);
+    expect(await ownerFallbackDaily(ctx, new Date("2027-01-02T13:00:00Z"))).toBe(0); // claimed for the day
+  });
+
+  it("gives the owner the card from /queue, and maintainers no new DM", async () => {
+    const { ctx, fakes } = setup({ bump: true, app: "telegram" });
+    await queueMerge(ctx, fakes);
+    const dms = fakes.dms.length;
+    expect(mergeCard(fakes)).toHaveLength(0);
+    await handleUpdate(ctx, { update_id: 1, message: { message_id: 1, from: { id: 42 }, chat: { id: 42, type: "private" }, text: "/queue" } } as any);
+    expect(mergeCard(fakes)).toHaveLength(1);
+    expect(fakes.dms).toHaveLength(dms);
+    const d = (await ctx.db.listDecisions({ status: "open" })).find((x) => x.kind === "github.merge")!;
+    expect(d.owner_notified_at).not.toBeNull();
+  });
+});
+
+describe("maintainers and upgrade issues (decision 102)", () => {
+  it("a maintainer of the target repo may decide a medium github.issue, and no one else", async () => {
+    const people = NETWORK.people!.map((p) => (p.github === "alikhan" ? { ...p, maintains: ["accordproject/concerto"], areas: ["concerto"] } : p));
+    const { ctx } = makeTestCtx({ network: { ...NETWORK, people, maintainer_approval_max_risk: "medium" } });
+    const d = await ctx.db.createDecision({
+      agent: "felix", kind: "github.issue", target: "accordproject/concerto", summary: "s", rationale: "r", risk: "medium",
+      payload: { title: "Upgrade to @accordproject/concerto-core v4.0.0 across the stack", body: "Plan." },
+    });
+    const ali = people.find((p) => p.github === "alikhan");
+    expect(maintainerRefusal(ctx, d, ali)).toBeNull();
+    const other = people.find((p) => p.github !== "alikhan" && !p.maintains?.length);
+    expect(maintainerRefusal(ctx, d, other)).toMatch(/Only the owner, or a maintainer of accordproject\/concerto/);
   });
 });

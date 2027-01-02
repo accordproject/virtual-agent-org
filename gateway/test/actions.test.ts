@@ -2,11 +2,12 @@ import { describe, expect, it } from "vitest";
 import { ACTIONS, ActionInvalid, firstResponseProblems, releaseTagProblem, validateAction } from "../src/actions";
 import { NETWORK as COMPILED } from "../src/config";
 import type { Ctx } from "../src/context";
+import { approve } from "../src/controls";
 import { executeDecision } from "../src/executors";
 import type { DraftRelease } from "../src/github";
 import { decisionCard, discordCard, discordCardFits } from "../src/format";
 import { handleTool } from "../src/tools";
-import { HEAD, NETWORK, makeTestCtx } from "./helpers";
+import { HEAD, NETWORK, fakeGitHub, makeTestCtx } from "./helpers";
 
 /** The test network with every kind the gateway knows, as permissions.yaml sets them. */
 const ALL_KINDS = { ...COMPILED.action_kinds, ...NETWORK.action_kinds };
@@ -504,5 +505,100 @@ describe("github.release_draft (decision 88)", () => {
     const gh = fakeReleases();
     const { ctx } = felixCtx(gh);
     await expect(handleTool(ctx, "mira", "s", "request_action", { kind: "github.release_draft", target: REPO, summary: "s", rationale: "r", risk: "low", payload: { tag: "v3.1.0", body: NOTES, sha: MAIN } })).rejects.toThrow("You may not request github.release_draft");
+  });
+});
+
+describe("github.issue: Felix's upgrade plan (decision 102)", () => {
+  const TITLE = "Upgrade to @accordproject/concerto-core v4.0.0 across the stack";
+  const payload = { title: TITLE, body: "Plan.", prs: [PR] };
+  const run = async (ctx: Ctx, p: unknown = payload) => {
+    const n = validateAction(ctx, "github.issue", REPO, p);
+    const d = await ctx.db.createDecision({ agent: "felix", kind: "github.issue", target: n.target, summary: "s", rationale: "r", risk: "medium", payload: n.payload });
+    return executeDecision(ctx, d);
+  };
+  const describeText = (ctx: Ctx) => {
+    const n = validateAction(ctx, "github.issue", REPO, payload);
+    return [...ACTIONS["github.issue"].describe(n.target, n.payload).lines, ...ACTIONS["github.issue"].describe(n.target, n.payload).blocks.map((b) => b.text)].join("\n");
+  };
+
+  it("validates the title format, the PRs' scope and unknown fields", () => {
+    const { ctx } = testCtx();
+    expect(validateAction(ctx, "github.issue", REPO, payload)).toEqual({ target: REPO, payload });
+    expect(problems(ctx, "github.issue", REPO, { title: "Upgrade concerto", body: "x" })).toEqual([
+      'payload.title must read "Upgrade to @accordproject/<package> v<major>.<minor>.<patch> across the stack"',
+    ]);
+    expect(problems(ctx, "github.issue", REPO, { ...payload, prs: ["someone/else#1"] })).toEqual(["payload.prs[0]: someone/else is not in the configured repos"]);
+    expect(problems(ctx, "github.issue", `${REPO}#3`, { ...payload, extra: 1 })).toEqual([
+      "target must be the repo alone, without a PR or issue number",
+      "unknown payload field extra: remove it",
+    ]);
+    expect(describeText(ctx)).toContain(`Open an issue in ${REPO}: ${TITLE}`);
+  });
+
+  it("opens the issue and marks the PRs planning, and is never auto", async () => {
+    expect(COMPILED.action_kinds["github.issue"]).toMatchObject({ risk: "medium", executor: "github" });
+    expect((COMPILED.action_kinds["github.issue"] as any).auto).toBeFalsy();
+    const gh = fakeGitHub();
+    const { ctx } = testCtx({ dryRun: false, github: async () => gh as any });
+    await ctx.db.linkUpgradePr(1, PR);
+    expect(await run(ctx)).toEqual({ ok: true, result: "Opened https://github.com/accordproject/concerto/issues/1" });
+    expect(((await (ctx.db as any).db.prepare("SELECT state FROM upgrade_prs WHERE target = ?").bind(PR).first()) as { state: string }).state).toBe("planning");
+    expect(gh.issues).toEqual([{ repo: REPO, title: TITLE, body: "Plan." }]);
+    expect(await ctx.db.upgradeIssue("@accordproject/concerto-core@4")).toMatchObject({ repo: REPO, number: 1 });
+  });
+
+  it("refuses a second while the first is open, and opens one once it is closed", async () => {
+    let state = "open";
+    const gh = fakeGitHub() as any;
+    const { ctx } = testCtx({ dryRun: false, github: async () => gh });
+    gh.issueState = async () => ({ state, pr: false, author: null });
+    await run(ctx);
+    expect(await run(ctx)).toEqual({ ok: false, result: `An upgrade issue for @accordproject/concerto-core@4 is already open: https://github.com/accordproject/concerto/issues/1. Comment on it instead.` });
+    expect(gh.issues).toHaveLength(1);
+    state = "closed";
+    expect((await run(ctx)).result).toBe("Opened https://github.com/accordproject/concerto/issues/2");
+  });
+
+  it("opens a new issue when the earlier one is gone (404 or 410)", async () => {
+    for (const status of ["404", "410"]) {
+      const gh = fakeGitHub() as any;
+      const { ctx } = testCtx({ dryRun: false, github: async () => gh });
+      await run(ctx);
+      gh.issueState = async () => {
+        throw new Error(`GitHub GET /repos/x: ${status} `);
+      };
+      expect((await run(ctx)).result, status).toBe("Opened https://github.com/accordproject/concerto/issues/2");
+    }
+  });
+
+  it("fails, and opens nothing, when GitHub can't say whether the earlier issue is open", async () => {
+    const gh = fakeGitHub() as any;
+    const { ctx } = testCtx({ dryRun: false, github: async () => gh });
+    await run(ctx);
+    gh.issueState = async () => {
+      throw new Error("GitHub GET /repos/x: 500 ");
+    };
+    const n = validateAction(ctx, "github.issue", REPO, payload);
+    const d = await ctx.db.createDecision({ agent: "felix", kind: "github.issue", target: n.target, summary: "s", rationale: "r", risk: "medium", payload: n.payload });
+    await approve(ctx, d.id);
+    expect(await ctx.db.getDecision(d.id)).toMatchObject({ status: "failed", result: expect.stringContaining("500") });
+    expect(gh.issues).toHaveLength(1);
+  });
+
+  it("names the issue's URL when recording it fails after it was opened", async () => {
+    const gh = fakeGitHub() as any;
+    const { ctx } = testCtx({ dryRun: false, github: async () => gh });
+    ctx.db.recordUpgradeIssue = async () => {
+      throw new Error("D1 down");
+    };
+    await expect(run(ctx)).rejects.toThrow("Opened https://github.com/accordproject/concerto/issues/1, but recording it failed: D1 down");
+    expect(gh.issues).toHaveLength(1);
+  });
+
+  it("does nothing in a dry run", async () => {
+    const gh = fakeGitHub();
+    const { ctx } = testCtx({ github: async () => gh as any });
+    expect((await run(ctx)).result).toMatch(/^DRY RUN/);
+    expect(gh.issues).toEqual([]);
   });
 });
