@@ -134,6 +134,9 @@ export const ACCORD_BUMP_BRANCH = "dependabot/npm_and_yarn/accordproject-";
 /** Dependency manifests and lockfiles: the only files a Dependabot bump may change (decision 102). */
 export const BUMP_FILE = /(^|\/)(package\.json|package-lock\.json|npm-shrinkwrap\.json)$/;
 
+/** Under these folders a dependency file still counts as sensitive, even in a bump. */
+const BUMP_KEEP = /(^|\/)\.(github|devcontainer|husky)\//;
+
 const DEP_MAPS = ["dependencies", "devDependencies", "peerDependencies"];
 
 /**
@@ -151,10 +154,10 @@ export function isAccordBumpManifest(base: string, head: string): boolean {
   }
   const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
   if (!isObj(b) || !isObj(h)) return false;
-  const bk = Object.keys(b);
-  const hk = Object.keys(h);
-  if (bk.length !== hk.length || bk.some((k) => !(k in h))) return false;
-  for (const k of bk) {
+  const sameKeys = (x: Record<string, unknown>, y: Record<string, unknown>) =>
+    Object.keys(x).length === Object.keys(y).length && Object.keys(x).every((k) => Object.hasOwn(y, k));
+  if (!sameKeys(b, h)) return false;
+  for (const k of Object.keys(b)) {
     if (!DEP_MAPS.includes(k)) {
       if (JSON.stringify(b[k]) !== JSON.stringify(h[k])) return false;
       continue;
@@ -165,9 +168,8 @@ export function isAccordBumpManifest(base: string, head: string): boolean {
       if (JSON.stringify(bm) !== JSON.stringify(hm)) return false;
       continue;
     }
-    const mk = Object.keys(bm);
-    if (mk.length !== Object.keys(hm).length || mk.some((n) => !(n in hm))) return false;
-    for (const n of mk) {
+    if (!sameKeys(bm, hm)) return false;
+    for (const n of Object.keys(bm)) {
       if (bm[n] !== hm[n] && !(n.startsWith("@accordproject/") && typeof bm[n] === "string" && typeof hm[n] === "string")) return false;
     }
   }
@@ -181,7 +183,7 @@ export function isAccordBumpManifest(base: string, head: string): boolean {
 export function riskBand(cfg: ReviewConfig, files: string[], lines: number, opts: { accordBump?: boolean } = {}): { risk: Risk; reasons: string[] } {
   const reasons: string[] = [];
   const bump = !!opts.accordBump;
-  const high = [...new Set([...matching(files, cfg.risk.high_paths), ...(bump ? [] : ciSensitivePaths(files))])];
+  const high = [...new Set([...matching(files, cfg.risk.high_paths), ...ciSensitivePaths(files).filter((f) => !(bump && BUMP_FILE.test(f) && !BUMP_KEEP.test(f)))])];
   if (high.length) reasons.push(`changes ${list(high)}`);
   const guidance = files.filter(isGuidance);
   if (guidance.length) reasons.push(`changes review guidance (${list(guidance)})`);
@@ -317,7 +319,7 @@ export function factsFrom(cfg: ReviewConfig, ref: Required<RepoRef>, pr: PrDetai
 async function isAccordBump(gh: Pick<GitHub, "fileText">, ref: Required<RepoRef>, pr: PrDetail, files: string[]): Promise<boolean> {
   if (pr.author?.login !== "dependabot" || pr.author.__typename !== "Bot") return false;
   if (!pr.headRefName?.startsWith(ACCORD_BUMP_BRANCH)) return false;
-  if (!files.length || files.length > 3000 || pr.changedFiles > 3000 || !files.every((f) => BUMP_FILE.test(f))) return false;
+  if (!files.length || files.length > 3000 || files.length < pr.changedFiles || !files.every((f) => BUMP_FILE.test(f))) return false;
   try {
     for (const path of files.filter((f) => /(^|\/)package\.json$/.test(f))) {
       const [base, head] = await Promise.all([gh.fileText(ref, path, pr.baseRefOid), gh.fileText(ref, path, pr.headRefOid)]);
