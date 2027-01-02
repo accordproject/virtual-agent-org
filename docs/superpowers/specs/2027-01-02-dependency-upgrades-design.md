@@ -216,8 +216,8 @@ never qualify for automatic approval (decision 87).
 
 **A bump that Felix has fixed stays high.** Once a fix adds code to the Dependabot
 branch, the PR no longer meets the rule, so only the owner can approve the merge. This
-is deliberate: the owner is the final gate on every breaking upgrade. He will have seen
-it from the start, because the plan and fix cards reach him as well.
+is deliberate: the owner is the final gate on every breaking upgrade, and will have seen
+it from the start, because the plan and fix cards reach the owner as well.
 
 **Where qualifying bump cards go.** A merge decision on a PR that meets the rule goes
 to the repo's maintainers only, not to the owner:
@@ -317,8 +317,8 @@ Felix does when the fix isn't small, and one narrowing of `github.fix_pr`:
   means the bump is linked, unmerged, its CI hasn't failed, it has no open upgrade issue,
   and it was opened less than three days ago. An upgrade waiting on a plan never holds
   other releases. The upgrade tables record each linked PR's state (`open`, `failing`,
-  `planning`, `merged` or `closed`), and `dependency_graph` shows it. One grouped Dependabot PR then brings everything in together, and the repo
-  releases once.
+  `planning`, `merged` or `closed`), and `dependency_graph` shows it. One grouped
+  Dependabot PR then brings everything in together, and the repo releases once.
 - The upgrade is done when every dependant in scope is on a release that admits the new
   version, or has an open upgrade issue. Ada's check-in lists open upgrades older than
   two weeks.
