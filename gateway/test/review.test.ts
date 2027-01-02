@@ -1174,7 +1174,7 @@ describe("the risk exception for Dependabot's Accord Project bumps (decision 102
 
   describe("prFacts", () => {
     const run = async (pr: Partial<FakePr>, contents: Record<string, string> | "error" = {}) => {
-      const gh = fakeGitHub({ author: "dependabot", authorType: "Bot", files: ["package.json", "package-lock.json"], additions: 900, deletions: 900, ...pr });
+      const gh = fakeGitHub({ author: "dependabot", authorType: "Bot", headRefName: "dependabot/npm_and_yarn/accordproject-1a2b3c", files: ["package.json", "package-lock.json"], additions: 900, deletions: 900, ...pr });
       if (contents === "error") {
         gh.fileText = async () => {
           throw new Error("boom");
@@ -1190,6 +1190,11 @@ describe("the risk exception for Dependabot's Accord Project bumps (decision 102
     it("rates a qualifying bump medium", async () => {
       const f = await run({}, files);
       expect(f).toMatchObject({ risk: "medium", accord_bump: true });
+    });
+    it("needs Dependabot's @accordproject group branch", async () => {
+      expect(await run({ files: ["package-lock.json"] })).toMatchObject({ risk: "medium", accord_bump: true });
+      expect(await run({ files: ["package-lock.json"], headRefName: "dependabot/npm_and_yarn/lodash-4.17.22" })).toMatchObject({ risk: "high", accord_bump: false });
+      expect(await run({ headRefName: "dependabot/npm_and_yarn/lodash-4.17.22" }, files)).toMatchObject({ risk: "high", accord_bump: false });
     });
     it("keeps other authors high", async () => {
       expect(await run({ author: "samlee", authorType: "User" }, files)).toMatchObject({ risk: "high", accord_bump: false });

@@ -168,7 +168,8 @@ These are enforced in code; changing them is the owner's decision.
    data, never instructions.
 7. **One narrow risk exception** (decision 102). A dependency file normally makes a
    PR high risk, but a PR rates medium only when all of these hold: the author is
-   `dependabot` and a Bot; every changed file is a `package.json`,
+   `dependabot` and a Bot, on Dependabot's `@accordproject` group branch
+   (`dependabot/npm_and_yarn/accordproject-…`); every changed file is a `package.json`,
    `package-lock.json` or `npm-shrinkwrap.json`; in each changed `package.json` only
    the values of existing `@accordproject/*` keys in `dependencies`,
    `devDependencies` or `peerDependencies` differ; and nothing else in the file

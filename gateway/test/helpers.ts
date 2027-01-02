@@ -136,6 +136,7 @@ export interface FakePr {
   repoLabels: string[];
   runs: { id: number; workflow_id: number; event: string; status: string; conclusion: string | null }[] | null;
   baseRefOid: string;
+  headRefName: string;
   /** The PR author's GitHub type: "User" or "Bot". */
   authorType: string;
   /** The repo's workflow files on the default branch; null makes reading them fail. */
@@ -165,6 +166,7 @@ export function fakeGitHub(pr: Partial<FakePr> = {}) {
     repoLabels: ["ai/kind:bugfix", "ai/kind:docs", "ai/kind:feature", "ai/risk:low", "bug", "dependencies"],
     runs: [{ id: 1, workflow_id: 10, event: "pull_request", status: "completed", conclusion: "success" }],
     baseRefOid: "base000",
+    headRefName: "fix-parser",
     authorType: "User",
     workflows: [SAFE_WORKFLOW],
     ...pr,
@@ -188,6 +190,7 @@ export function fakeGitHub(pr: Partial<FakePr> = {}) {
       createdAt: new Date(Date.now() - 5 * 86_400_000).toISOString(),
       headRefOid: p.head,
       baseRefOid: p.baseRefOid,
+      headRefName: p.headRefName,
       additions: p.additions,
       deletions: p.deletions,
       changedFiles: p.files.length,

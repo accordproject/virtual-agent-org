@@ -467,6 +467,7 @@ export interface PrDetail {
   createdAt: string;
   headRefOid: string;
   baseRefOid: string;
+  headRefName: string;
   additions: number;
   deletions: number;
   changedFiles: number;
@@ -529,7 +530,7 @@ export interface WorkflowRun {
 const PR_DETAIL = `query($owner: String!, $repo: String!, $number: Int!) {
   repository(owner: $owner, name: $repo) {
     pullRequest(number: $number) {
-      state isDraft title createdAt headRefOid baseRefOid additions deletions changedFiles
+      state isDraft title createdAt headRefOid baseRefOid headRefName additions deletions changedFiles
       mergeable mergeStateStatus reviewDecision authorAssociation author { login __typename }
       latestOpinionatedReviews(first: 50) { nodes { state authorAssociation author { login } } }
       reviewThreads(first: 100) { totalCount nodes { isResolved } }

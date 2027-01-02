@@ -128,6 +128,9 @@ export const isGuidance = (path: string) => GUIDANCE.some((re) => re.test(path))
 const POLICY_FILE = /(^|\/)(LICEN[CS]E|COPYING|NOTICE|SECURITY|GOVERNANCE|MAINTAINERS)([.-][^/]*)?$/i;
 export const isPolicyFile = (path: string) => POLICY_FILE.test(path);
 
+/** Dependabot's branch prefix for its @accordproject group (decision 102). */
+export const ACCORD_BUMP_BRANCH = "dependabot/npm_and_yarn/accordproject-";
+
 /** Dependency manifests and lockfiles: the only files a Dependabot bump may change (decision 102). */
 export const BUMP_FILE = /(^|\/)(package\.json|package-lock\.json|npm-shrinkwrap\.json)$/;
 
@@ -313,6 +316,7 @@ export function factsFrom(cfg: ReviewConfig, ref: Required<RepoRef>, pr: PrDetai
 /** Whether the PR is Dependabot's bump of @accordproject packages only; false on any doubt or read error. */
 async function isAccordBump(gh: Pick<GitHub, "fileText">, ref: Required<RepoRef>, pr: PrDetail, files: string[]): Promise<boolean> {
   if (pr.author?.login !== "dependabot" || pr.author.__typename !== "Bot") return false;
+  if (!pr.headRefName?.startsWith(ACCORD_BUMP_BRANCH)) return false;
   if (!files.length || files.length > 3000 || pr.changedFiles > 3000 || !files.every((f) => BUMP_FILE.test(f))) return false;
   try {
     for (const path of files.filter((f) => /(^|\/)package\.json$/.test(f))) {
