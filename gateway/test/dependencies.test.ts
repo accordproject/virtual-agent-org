@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { NpmRegistry } from "../src/npm";
 import { bumpSize, latestStable, parseVersion, satisfies } from "../src/semver";
 
 describe("semver", () => {
@@ -45,5 +46,27 @@ describe("semver", () => {
     expect(satisfies("5.0.0", "github:accordproject/concerto")).toBe(false);
     expect(parseVersion("latest")).toBeNull();
     expect(parseVersion("v1.2.3")).toEqual({ major: 1, minor: 2, patch: 3, pre: null });
+  });
+});
+
+describe("the npm registry", () => {
+  it("reads versions from npm, null for an unknown package", async () => {
+    const urls: string[] = [];
+    const accepts: string[] = [];
+    const fakeFetch = (async (url: string, init: any) => {
+      urls.push(url);
+      accepts.push(init.headers.accept);
+      return url.endsWith("@accordproject%2fconcerto-core")
+        ? new Response(JSON.stringify({ versions: { "5.0.0": {}, "5.1.0": {} } }), { status: 200 })
+        : new Response("{}", { status: 404 });
+    }) as unknown as typeof fetch;
+    expect(await new NpmRegistry(fakeFetch).versions("@accordproject/concerto-core")).toEqual(["5.0.0", "5.1.0"]);
+    expect(await new NpmRegistry(fakeFetch).versions("@accordproject/nope")).toBeNull();
+    expect(urls[0]).toBe("https://registry.npmjs.org/@accordproject%2fconcerto-core");
+    expect(accepts[0]).toBe("application/vnd.npm.install-v1+json");
+  });
+  it("throws on any other failure", async () => {
+    const f = (async () => new Response("no", { status: 500 })) as unknown as typeof fetch;
+    await expect(new NpmRegistry(f).versions("x")).rejects.toThrow(/500/);
   });
 });

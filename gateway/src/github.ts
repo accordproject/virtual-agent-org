@@ -284,6 +284,17 @@ export class GitHub {
     return { branch: repo.default_branch, sha: head };
   }
 
+  /** Every package.json in a commit's tree, outside node_modules. */
+  async manifestPaths(r: RepoRef, sha: string): Promise<string[]> {
+    const t = await this.call<{ tree: { path: string; type: string }[]; truncated?: boolean }>("GET", `/repos/${r.owner}/${r.repo}/git/trees/${sha}?recursive=1`);
+    if (t.truncated) throw new Error(`The tree of ${r.owner}/${r.repo} at ${sha} is truncated, so its manifests can't all be listed`);
+    return t.tree.filter((e) => e.type === "blob" && /(^|\/)package\.json$/.test(e.path) && !/(^|\/)node_modules\//.test(e.path)).map((e) => e.path);
+  }
+
+  async createIssue(r: RepoRef, title: string, body: string): Promise<{ number: number; html_url: string }> {
+    return this.call("POST", `/repos/${r.owner}/${r.repo}/issues`, { title, body });
+  }
+
   /** A text file's content at a commit, or null if there is no such file. */
   async fileText(r: RepoRef, path: string, ref: string): Promise<string | null> {
     let f: { type?: string; encoding?: string; content?: string };
@@ -455,6 +466,7 @@ export interface PrDetail {
   title: string;
   createdAt: string;
   headRefOid: string;
+  baseRefOid: string;
   additions: number;
   deletions: number;
   changedFiles: number;
@@ -462,7 +474,7 @@ export interface PrDetail {
   mergeStateStatus: string;
   reviewDecision: "APPROVED" | "CHANGES_REQUESTED" | "REVIEW_REQUIRED" | null;
   authorAssociation: string;
-  author: { login: string } | null;
+  author: { login: string; __typename?: string } | null;
   latestOpinionatedReviews: { nodes: { state: string; authorAssociation: string; author: { login: string } | null }[] };
   reviewThreads: { totalCount: number; nodes: { isResolved: boolean }[] };
   commits: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] };
@@ -517,8 +529,8 @@ export interface WorkflowRun {
 const PR_DETAIL = `query($owner: String!, $repo: String!, $number: Int!) {
   repository(owner: $owner, name: $repo) {
     pullRequest(number: $number) {
-      state isDraft title createdAt headRefOid additions deletions changedFiles
-      mergeable mergeStateStatus reviewDecision authorAssociation author { login }
+      state isDraft title createdAt headRefOid baseRefOid additions deletions changedFiles
+      mergeable mergeStateStatus reviewDecision authorAssociation author { login __typename }
       latestOpinionatedReviews(first: 50) { nodes { state authorAssociation author { login } } }
       reviewThreads(first: 100) { totalCount nodes { isResolved } }
       commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }

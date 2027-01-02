@@ -8,6 +8,7 @@ import type { Env } from "../src/env";
 import type { GitHub, PrHistoryNode, RepoRef } from "../src/github";
 import type { DiscordBot } from "../src/discordBot";
 import type { ManagedClient } from "../src/managed";
+import type { NpmRegistry } from "../src/npm";
 import type { Telegram } from "../src/telegram";
 
 /**
@@ -134,6 +135,9 @@ export interface FakePr {
   /** The repo's own labels. */
   repoLabels: string[];
   runs: { id: number; workflow_id: number; event: string; status: string; conclusion: string | null }[] | null;
+  baseRefOid: string;
+  /** The PR author's GitHub type: "User" or "Bot". */
+  authorType: string;
   /** The repo's workflow files on the default branch; null makes reading them fail. */
   workflows: { path: string; text: string }[] | null;
 }
@@ -160,6 +164,8 @@ export function fakeGitHub(pr: Partial<FakePr> = {}) {
     labels: [],
     repoLabels: ["ai/kind:bugfix", "ai/kind:docs", "ai/kind:feature", "ai/risk:low", "bug", "dependencies"],
     runs: [{ id: 1, workflow_id: 10, event: "pull_request", status: "completed", conclusion: "success" }],
+    baseRefOid: "base000",
+    authorType: "User",
     workflows: [SAFE_WORKFLOW],
     ...pr,
   };
@@ -181,6 +187,7 @@ export function fakeGitHub(pr: Partial<FakePr> = {}) {
       title: "Fix the parser",
       createdAt: new Date(Date.now() - 5 * 86_400_000).toISOString(),
       headRefOid: p.head,
+      baseRefOid: p.baseRefOid,
       additions: p.additions,
       deletions: p.deletions,
       changedFiles: p.files.length,
@@ -188,7 +195,7 @@ export function fakeGitHub(pr: Partial<FakePr> = {}) {
       mergeStateStatus: p.mergeState,
       reviewDecision: p.reviews.some((r) => r.state === "CHANGES_REQUESTED") ? "CHANGES_REQUESTED" : p.reviews.length ? "APPROVED" : "REVIEW_REQUIRED",
       authorAssociation: p.association,
-      author: { login: p.author },
+      author: { login: p.author, __typename: p.authorType },
       latestOpinionatedReviews: { nodes: p.reviews.map((r) => ({ state: r.state, authorAssociation: r.association ?? "MEMBER", author: { login: r.login } })) },
       reviewThreads: { totalCount: p.unresolved, nodes: Array.from({ length: p.unresolved }, () => ({ isResolved: false })) },
       commits: { nodes: [{ commit: { statusCheckRollup: p.rollup ? { state: p.rollup } : null } }] },
@@ -291,9 +298,20 @@ export function fakeGitHub(pr: Partial<FakePr> = {}) {
     /** Every file read: path and the commit it was read at. */
     fileReads: [] as { path: string; ref: string }[],
     defaultHead: async () => ({ branch: "main", sha: "basecommit1" }),
-    fileText: async (_r: RepoRef, path: string, ref: string) => {
+    /** Files by `owner/repo@ref:path`, served by fileText before repoFiles. */
+    fileContents: {} as Record<string, string>,
+    /** Paths of each commit's tree, by `owner/repo@sha`, for manifestPaths. */
+    trees: {} as Record<string, string[]>,
+    manifestPaths: async (r: RepoRef, sha: string) => gh.trees[`${r.owner}/${r.repo}@${sha}`] ?? [],
+    /** Issues opened. */
+    issues: [] as { repo: string; title: string; body: string }[],
+    createIssue: async (r: RepoRef, title: string, body: string) => {
+      gh.issues.push({ repo: `${r.owner}/${r.repo}`, title, body });
+      return { number: gh.issues.length, html_url: `https://github.com/${r.owner}/${r.repo}/issues/${gh.issues.length}` };
+    },
+    fileText: async (r: RepoRef, path: string, ref: string) => {
       gh.fileReads.push({ path, ref });
-      return gh.repoFiles[path] ?? null;
+      return gh.fileContents[`${r.owner}/${r.repo}@${ref}:${path}`] ?? gh.repoFiles[path] ?? null;
     },
     /** Branch heads by name, for a follow-up's commit to a change's open PR (C-10). */
     branches: {} as Record<string, string>,
@@ -330,6 +348,18 @@ export interface Fakes {
   calls: { method: string; args: unknown[] }[];
   events: Record<string, any[]>;
   sessions: Record<string, any>;
+}
+
+/** A fake npm registry: the versions each package has, null for an unknown one. Records the names asked for. */
+export function fakeNpm(versions: Record<string, string[] | null>) {
+  const calls: string[] = [];
+  return {
+    calls,
+    versions: async (name: string) => {
+      calls.push(name);
+      return versions[name] ?? null;
+    },
+  } as unknown as NpmRegistry & { calls: string[] };
 }
 
 export function makeTestCtx(overrides: Partial<Ctx> = {}): { ctx: Ctx; fakes: Fakes } {
@@ -434,6 +464,7 @@ export function makeTestCtx(overrides: Partial<Ctx> = {}): { ctx: Ctx; fakes: Fa
     vimeo: () => {
       throw new Error("no vimeo in tests");
     },
+    npm: fakeNpm({}),
     dryRun: true,
     ...overrides,
   };

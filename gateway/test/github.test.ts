@@ -1201,3 +1201,39 @@ describe("announcing published releases (decision 97)", () => {
     expect(fakes.discord).toEqual([]);
   });
 });
+
+describe("manifest paths and the PR query", () => {
+  const R = { owner: "accordproject", repo: "concerto" };
+  const tree = (truncated: boolean) =>
+    (async () =>
+      new Response(
+        JSON.stringify({
+          truncated,
+          tree: [
+            { path: "package.json", type: "blob" },
+            { path: "packages/a/package.json", type: "blob" },
+            { path: "node_modules/x/package.json", type: "blob" },
+            { path: "docs/package.json.txt", type: "blob" },
+            { path: "packages", type: "tree" },
+          ],
+        }),
+        { status: 200 },
+      )) as unknown as typeof fetch;
+
+  it("lists package.json paths outside node_modules and refuses a truncated tree", async () => {
+    expect(await new GitHub("t", tree(false)).manifestPaths(R, "abc")).toEqual(["package.json", "packages/a/package.json"]);
+    await expect(new GitHub("t", tree(true)).manifestPaths(R, "abc")).rejects.toThrow(/truncated/);
+  });
+
+  it("asks for baseRefOid and the author's __typename", async () => {
+    const bodies: string[] = [];
+    const fetchImpl = (async (_u: string, init: any) => {
+      bodies.push(init.body);
+      return new Response(JSON.stringify({ data: { repository: { pullRequest: {} } } }), { status: 200 });
+    }) as unknown as typeof fetch;
+    await new GitHub("t", fetchImpl).prDetail({ ...R, number: 1 });
+    const query = JSON.parse(bodies[0]).query as string;
+    expect(query).toContain("baseRefOid");
+    expect(query).toContain("author { login __typename }");
+  });
+});
