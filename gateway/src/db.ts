@@ -766,6 +766,7 @@ export class Db {
   }): Promise<number | null> {
     const repo = u.repo.toLowerCase();
     const tag = u.tag;
+    if (await this.db.prepare("SELECT id FROM upgrades WHERE repo = ? AND tag = ?").bind(repo, tag).first()) return null;
     const results = await this.db.batch([
       this.db.prepare("INSERT OR IGNORE INTO upgrades (repo, tag, packages) VALUES (?, ?, ?)").bind(repo, tag, JSON.stringify(u.packages)),
       ...u.dependants.map((d) =>

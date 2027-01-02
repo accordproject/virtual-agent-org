@@ -126,6 +126,14 @@ describe("dependency storage", () => {
     expect((await ctx.db.openUpgrades())[0].dependants).toEqual(["accordproject/a"]);
   });
 
+  it("leaves an existing upgrade's dependants alone", async () => {
+    const { ctx } = makeTestCtx();
+    const u = { repo: "accordproject/concerto", tag: "v5.0.0", packages: [] };
+    expect(await ctx.db.createUpgrade({ ...u, dependants: ["accordproject/a"] })).toBeGreaterThan(0);
+    expect(await ctx.db.createUpgrade({ ...u, dependants: ["accordproject/b"] })).toBeNull();
+    expect((await ctx.db.openUpgrades())[0].dependants).toEqual(["accordproject/a"]);
+  });
+
   it("links a PR once", async () => {
     const { ctx } = makeTestCtx();
     const id = (await ctx.db.createUpgrade({ repo: "r/a", tag: "v1", packages: [], dependants: [] }))!;
