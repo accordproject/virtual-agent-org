@@ -8,7 +8,7 @@ import { autoApproveCommand } from "../src/autoApprove";
 import { handleUpdate } from "../src/commands";
 import type { AutoApproveConfig, Person } from "../src/config";
 import type { Review } from "../src/db";
-import { APPROVAL_BODY, DEFAULT_REVIEW, autoApproveEligibility, autoApproveMode, factsFrom, parseAssessment, parseFindings, type Assessment, type Severity } from "../src/review";
+import { APPROVAL_BODY, DEFAULT_REVIEW, autoApproveEligibility, autoApproveMode, factsFrom, isAccordBumpManifest, prFacts, riskBand, parseAssessment, parseFindings, type Assessment, type Severity } from "../src/review";
 import { HEAD, NETWORK, SAFE_WORKFLOW, fakeGitHub, makeTestCtx, type FakePr } from "./helpers";
 
 describe("parsing", () => {
@@ -1146,6 +1146,62 @@ describe("approving maintainers' low-risk PRs (decision 87)", () => {
       const { findings, errors } = run([{ path: "src/parser.ts", line, severity: "nit", area: "tests", summary: "x" }]);
       expect(errors).toContain("findings[0].line must be a positive whole number or null");
       expect(findings[0].line).toBeNull();
+    });
+  });
+});
+
+describe("the risk exception for Dependabot's Accord Project bumps (decision 102)", () => {
+  const REF = { owner: "accordproject", repo: "concerto", number: 12 };
+  const base = '{"name":"x","dependencies":{"@accordproject/concerto-core":"^5.0.0","lodash":"4.17.21"}}';
+
+  it("accepts only changed values under existing @accordproject keys", () => {
+    expect(isAccordBumpManifest(base, base.replace("^5.0.0", "^5.2.1"))).toBe(true);
+    expect(isAccordBumpManifest(base, base.replace("4.17.21", "4.17.22"))).toBe(false);
+    expect(isAccordBumpManifest(base, base.replace('"lodash"', '"@accordproject/markdown-common":"^2.0.0","lodash"'))).toBe(false);
+    expect(isAccordBumpManifest(base, base.replace('"name":"x"', '"name":"x","overrides":{"a":"1"}'))).toBe(false);
+    expect(isAccordBumpManifest(base, base.replace('"name":"x"', '"name":"y"'))).toBe(false);
+    expect(isAccordBumpManifest(base, "{not json")).toBe(false);
+    expect(isAccordBumpManifest("{not json", base)).toBe(false);
+  });
+
+  it("waives only the dependency-file and line-count reasons", () => {
+    expect(riskBand(DEFAULT_REVIEW, ["package.json", "package-lock.json"], 9000, { accordBump: true })).toEqual({ risk: "medium", reasons: ["Dependabot bump of @accordproject packages only"] });
+    expect(riskBand(DEFAULT_REVIEW, ["package.json", ".github/dependabot.yml"], 10, { accordBump: true }).risk).toBe("high");
+    expect(riskBand(DEFAULT_REVIEW, ["package.json", "AGENTS.md"], 10, { accordBump: true }).risk).toBe("high");
+    expect(riskBand(DEFAULT_REVIEW, ["package.json", "LICENSE"], 10, { accordBump: true }).risk).toBe("high");
+    expect(riskBand(DEFAULT_REVIEW, ["package.json"], 10).risk).toBe("high");
+  });
+
+  describe("prFacts", () => {
+    const run = async (pr: Partial<FakePr>, contents: Record<string, string> | "error" = {}) => {
+      const gh = fakeGitHub({ author: "dependabot", authorType: "Bot", files: ["package.json", "package-lock.json"], additions: 900, deletions: 900, ...pr });
+      if (contents === "error") {
+        gh.fileText = async () => {
+          throw new Error("boom");
+        };
+      } else {
+        Object.assign(gh.fileContents, contents);
+      }
+      const { ctx } = makeTestCtx({ github: async () => gh as any });
+      return prFacts(ctx, REF);
+    };
+    const files = { "accordproject/concerto@base000:package.json": base, [`accordproject/concerto@${HEAD}:package.json`]: base.replace("^5.0.0", "^5.2.1") };
+
+    it("rates a qualifying bump medium", async () => {
+      const f = await run({}, files);
+      expect(f).toMatchObject({ risk: "medium", accord_bump: true });
+    });
+    it("keeps other authors high", async () => {
+      expect(await run({ author: "samlee", authorType: "User" }, files)).toMatchObject({ risk: "high", accord_bump: false });
+      expect(await run({ authorType: "User" }, files)).toMatchObject({ risk: "high", accord_bump: false });
+    });
+    it("keeps a PR with another file high", async () => {
+      expect((await run({ files: ["package.json", "src/a.ts"] }, files)).risk).toBe("high");
+    });
+    it("keeps a missing base file, a read error or a non-Accord change high", async () => {
+      expect((await run({}, { [`accordproject/concerto@${HEAD}:package.json`]: base })).risk).toBe("high");
+      expect((await run({}, "error")).risk).toBe("high");
+      expect((await run({}, { ...files, [`accordproject/concerto@${HEAD}:package.json`]: base.replace("4.17.21", "4.17.22") })).risk).toBe("high");
     });
   });
 });

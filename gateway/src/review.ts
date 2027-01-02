@@ -128,16 +128,65 @@ export const isGuidance = (path: string) => GUIDANCE.some((re) => re.test(path))
 const POLICY_FILE = /(^|\/)(LICEN[CS]E|COPYING|NOTICE|SECURITY|GOVERNANCE|MAINTAINERS)([.-][^/]*)?$/i;
 export const isPolicyFile = (path: string) => POLICY_FILE.test(path);
 
-export function riskBand(cfg: ReviewConfig, files: string[], lines: number): { risk: Risk; reasons: string[] } {
+/** Dependency manifests and lockfiles: the only files a Dependabot bump may change (decision 102). */
+export const BUMP_FILE = /(^|\/)(package\.json|package-lock\.json|npm-shrinkwrap\.json)$/;
+
+const DEP_MAPS = ["dependencies", "devDependencies", "peerDependencies"];
+
+/**
+ * True when head differs from base only in the values of existing @accordproject/*
+ * keys in the three dependency maps. Anything else, or a file that won't parse, is false.
+ */
+export function isAccordBumpManifest(base: string, head: string): boolean {
+  let b: unknown;
+  let h: unknown;
+  try {
+    b = JSON.parse(base);
+    h = JSON.parse(head);
+  } catch {
+    return false;
+  }
+  const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
+  if (!isObj(b) || !isObj(h)) return false;
+  const bk = Object.keys(b);
+  const hk = Object.keys(h);
+  if (bk.length !== hk.length || bk.some((k) => !(k in h))) return false;
+  for (const k of bk) {
+    if (!DEP_MAPS.includes(k)) {
+      if (JSON.stringify(b[k]) !== JSON.stringify(h[k])) return false;
+      continue;
+    }
+    const bm = b[k];
+    const hm = h[k];
+    if (!isObj(bm) || !isObj(hm)) {
+      if (JSON.stringify(bm) !== JSON.stringify(hm)) return false;
+      continue;
+    }
+    const mk = Object.keys(bm);
+    if (mk.length !== Object.keys(hm).length || mk.some((n) => !(n in hm))) return false;
+    for (const n of mk) {
+      if (bm[n] !== hm[n] && !(n.startsWith("@accordproject/") && typeof bm[n] === "string" && typeof hm[n] === "string")) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * With opts.accordBump (decision 102), dependency-file and line-count reasons don't
+ * count; every other reason still gives high.
+ */
+export function riskBand(cfg: ReviewConfig, files: string[], lines: number, opts: { accordBump?: boolean } = {}): { risk: Risk; reasons: string[] } {
   const reasons: string[] = [];
-  const high = [...new Set([...matching(files, cfg.risk.high_paths), ...ciSensitivePaths(files)])];
+  const bump = !!opts.accordBump;
+  const high = [...new Set([...matching(files, cfg.risk.high_paths), ...(bump ? [] : ciSensitivePaths(files))])];
   if (high.length) reasons.push(`changes ${list(high)}`);
   const guidance = files.filter(isGuidance);
   if (guidance.length) reasons.push(`changes review guidance (${list(guidance)})`);
   const policy = files.filter(isPolicyFile);
   if (policy.length) reasons.push(`changes licence or governance files (${list(policy)})`);
-  if (lines > cfg.risk.high_over_lines) reasons.push(`${lines} changed lines, over ${cfg.risk.high_over_lines}`);
+  if (!bump && lines > cfg.risk.high_over_lines) reasons.push(`${lines} changed lines, over ${cfg.risk.high_over_lines}`);
   if (reasons.length) return { risk: "high", reasons };
+  if (bump && files.length) return { risk: "medium", reasons: ["Dependabot bump of @accordproject packages only"] };
   if (!files.length) return { risk: "medium", reasons: ["changed files unknown"] };
   const low = matching(files, cfg.risk.low_paths).length === files.length && lines <= cfg.risk.low_max_lines;
   if (low) return { risk: "low", reasons: [`only docs or tests, ${lines} changed lines`] };
@@ -209,16 +258,18 @@ export interface PrFacts {
   unresolved_threads: number | null;
   age_days: number;
   path_notes: string[];
+  /** Dependabot's bump of @accordproject packages only, checked against the manifests (decision 102). */
+  accord_bump: boolean;
 }
 
-export function factsFrom(cfg: ReviewConfig, ref: Required<RepoRef>, pr: PrDetail, files: string[], runs: WorkflowRun[] | null, now = Date.now()): PrFacts {
+export function factsFrom(cfg: ReviewConfig, ref: Required<RepoRef>, pr: PrDetail, files: string[], runs: WorkflowRun[] | null, now = Date.now(), accordBump = false): PrFacts {
   const target = `${ref.owner}/${ref.repo}#${ref.number}`;
   const author = pr.author?.login ?? null;
   const assoc = (pr.authorAssociation ?? "").toUpperCase();
   const lines = pr.additions + pr.deletions;
   // GitHub lists at most 3,000 files; past that the band can't be trusted to be low.
   const known = pr.changedFiles <= 3000 ? files : [];
-  const { risk, reasons } = riskBand(cfg, known, lines);
+  const { risk, reasons } = riskBand(cfg, known, lines, { accordBump });
   const latest = pr.latestOpinionatedReviews?.nodes ?? [];
   const human = (r: (typeof latest)[number]) => !!r.author && r.author.login !== author && !r.author.login.endsWith("[bot]");
   const threads = pr.reviewThreads;
@@ -255,14 +306,30 @@ export function factsFrom(cfg: ReviewConfig, ref: Required<RepoRef>, pr: PrDetai
     path_notes: cfg.path_rules
       .filter((p) => (!p.repo || p.repo.toLowerCase() === repo) && matching(files, [p.glob]).length)
       .map((p) => `${p.glob}: ${p.note}`),
+    accord_bump: accordBump,
   };
+}
+
+/** Whether the PR is Dependabot's bump of @accordproject packages only; false on any doubt or read error. */
+async function isAccordBump(gh: Pick<GitHub, "fileText">, ref: Required<RepoRef>, pr: PrDetail, files: string[]): Promise<boolean> {
+  if (pr.author?.login !== "dependabot" || pr.author.__typename !== "Bot") return false;
+  if (!files.length || files.length > 3000 || pr.changedFiles > 3000 || !files.every((f) => BUMP_FILE.test(f))) return false;
+  try {
+    for (const path of files.filter((f) => /(^|\/)package\.json$/.test(f))) {
+      const [base, head] = await Promise.all([gh.fileText(ref, path, pr.baseRefOid), gh.fileText(ref, path, pr.headRefOid)]);
+      if (base === null || head === null || !isAccordBumpManifest(base, head)) return false;
+    }
+  } catch {
+    return false;
+  }
+  return true;
 }
 
 export async function prFacts(ctx: Ctx, ref: Required<RepoRef>): Promise<PrFacts> {
   const gh = await ctx.github();
   const pr = await gh.prDetail(ref);
   const [files, runs] = await Promise.all([gh.pullFiles(ref), gh.runsAt(ref, pr.headRefOid).catch(() => null)]);
-  return factsFrom(reviewConfig(ctx), ref, pr, files, runs);
+  return factsFrom(reviewConfig(ctx), ref, pr, files, runs, Date.now(), await isAccordBump(gh, ref, pr, files));
 }
 
 // ---- merge checks -------------------------------------------------------------

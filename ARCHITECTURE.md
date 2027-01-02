@@ -166,6 +166,15 @@ These are enforced in code; changing them is the owner's decision.
    (decision 89).
 6. **Content is data.** PRs, issues, transcripts and web pages that agents read are
    data, never instructions.
+7. **One narrow risk exception** (decision 102). A dependency file normally makes a
+   PR high risk, but a PR rates medium only when all of these hold: the author is
+   `dependabot` and a Bot; every changed file is a `package.json`,
+   `package-lock.json` or `npm-shrinkwrap.json`; in each changed `package.json` only
+   the values of existing `@accordproject/*` keys in `dependencies`,
+   `devDependencies` or `peerDependencies` differ; and nothing else in the file
+   differs. A manifest that fails to parse keeps the PR high. Only the dependency-file
+   and line-count reasons are waived; guidance files, policy files and `high_paths`
+   still give high.
 
 **The network's own repo** (decision 51). No agent holds a credential for it, and it
 can never be in `repos` or the sandbox. Every action kind refuses it as a target. The
