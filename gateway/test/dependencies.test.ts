@@ -18,6 +18,16 @@ describe("semver", () => {
     expect(satisfies("5.9.0", "5.x")).toBe(true);
     expect(satisfies("9.9.9", "*")).toBe(true);
   });
+  it("reads comparators strictly", () => {
+    expect(satisfies("1.2.3", ">1.2.3")).toBe(false);
+    expect(satisfies("1.2.3", "<=1.2.3")).toBe(true);
+    expect(satisfies("1.2.3", "<1.2.3")).toBe(false);
+    expect(satisfies("1.2.3", ">*")).toBe(false);
+    expect(satisfies("1.0.0", "^2.0.0 || ^3.0.0")).toBe(false);
+    expect(satisfies("1.5.0", ">= 1.0.0 < 2.0.0")).toBe(true);
+    expect(satisfies("1.0.0", "^")).toBe(false);
+    expect(satisfies("1.0.0", ">=")).toBe(false);
+  });
   it("keeps pre-releases out of ranges", () => {
     expect(satisfies("6.0.0-beta.1", "^5.0.0")).toBe(false);
     expect(satisfies("6.0.0-beta.1", ">=5.0.0")).toBe(false);

@@ -39,7 +39,7 @@ function parsePartial(s: string): number[] | null {
 }
 
 // One comparator as a half-open window [lo, hi); null for hi means no upper bound.
-function window(op: string, s: string): { lo: Triple; hi: Triple | null } | null {
+function comparatorWindow(op: string, s: string): { lo: Triple; hi: Triple | null } | null {
   const p = parsePartial(s);
   if (!p) return null;
   const [a = 0, b = 0, c = 0] = p;
@@ -64,7 +64,7 @@ function window(op: string, s: string): { lo: Triple; hi: Triple | null } | null
     case ">=":
       return { lo, hi: null };
     case ">":
-      return n === 0 ? { lo: lo, hi: lo } : { lo: n === 3 ? next(2) : next(n - 1), hi: null };
+      return n === 0 ? { lo, hi: lo } : { lo: n === 3 ? next(2) : next(n - 1), hi: null };
     case "<=":
       return n === 0 ? { lo: [0, 0, 0], hi: null } : { lo: [0, 0, 0], hi: n === 3 ? next(2) : next(n - 1) };
     case "<":
@@ -83,7 +83,8 @@ function matchesComparator(v: Triple, token: string): boolean {
   const m = COMPARATOR.exec(token);
   if (!m) return false;
   const op = m[1] ?? "";
-  const w = window(op, m[2]);
+  if (m[2] === "") return false; // an operator with no operand
+  const w = comparatorWindow(op, m[2]);
   if (!w) return false;
   if (op === ">" && w.hi === w.lo) return false; // ">*" matches nothing
   return inWindow(v, w, op);
@@ -102,7 +103,12 @@ export function satisfies(version: string, range: string): boolean {
   }
   const t = tuple(v);
   return alternatives.some((alt) => {
-    const tokens = alt.split(/\s+/).filter(Boolean);
+    const tokens: string[] = [];
+    for (const tok of alt.split(/\s+/).filter(Boolean)) {
+      // npm allows a space after the operator: ">= 1.0.0" reads as ">=1.0.0".
+      if (tokens.length > 0 && /^(\^|~|>=|<=|>|<|=)$/.test(tokens[tokens.length - 1])) tokens[tokens.length - 1] += tok;
+      else tokens.push(tok);
+    }
     if (tokens.length === 0) return false;
     return tokens.every((tok) => matchesComparator(t, tok));
   });
