@@ -8,7 +8,7 @@ import { Db } from "./db";
 import { checkEnv, type Env } from "./env";
 import { apiAvailable, apiDown } from "./health";
 import { runSchedules } from "./schedules";
-import { refreshDue } from "./dependencies";
+import { checkUpgrades, refreshDue } from "./dependencies";
 import { applyEvent, dailyCheck, dispatchWakes, ownerFallbackDaily, normalise, triageCheck } from "./githubEvents";
 import { housekeeping, processSession, sessionWebhookFailed, sweep } from "./sessions";
 import type { TgUpdate } from "./telegram";
@@ -142,6 +142,7 @@ export default {
             await dispatchWakes(ctx);
           }
           await refreshDue(ctx).catch((e) => ctx.db.audit({ event_type: "gateway.deps_refresh_error", detail: String(e) }));
+          await checkUpgrades(ctx).catch((e) => ctx.db.audit({ event_type: "gateway.upgrades_check_error", detail: String(e) }));
           // Last, so it never takes subrequests from the work above (decision 76).
           await syncPrHistory(ctx);
         }

@@ -5,7 +5,7 @@
 // Events carry no rights (decision 33), and the gateway keeps no text from them.
 
 import { inScope, safeJson } from "./actions";
-import { refreshRepo } from "./dependencies";
+import { linkBumpPr, refreshRepo, startUpgrade } from "./dependencies";
 import { AgentUnavailable, ownerFallback, refreshDecisionCard, startSession, taskModel } from "./agents";
 import { withdrawStaleApprovals } from "./autoApprove";
 import { outOfSubrequests, type Ctx } from "./context";
@@ -162,6 +162,7 @@ export async function applyEvent(ctx: Ctx, n: Normalised): Promise<void> {
       case "pull_request.opened":
       case "pull_request.reopened":
       case "pull_request.ready_for_review":
+        if (e.action === "opened" && n.authorBot && e.actor === "dependabot[bot]") await linkBumpPr(ctx, e.target);
         await queueReview(ctx, e.target, e.sha!, REVIEW_DELAY);
         if (e.action === "opened" && first) await queueFirstResponse(ctx, e.target);
         break;
@@ -171,7 +172,10 @@ export async function applyEvent(ctx: Ctx, n: Normalised): Promise<void> {
       case "workflow_run.completed":
         if (e.detail === "success") await queueReview(ctx, e.target, e.sha!, 0);
         // Decision 63: a tracked PR's failed run gets Mira's diagnosis once its head's runs finish.
-        if (["failure", "timed_out"].includes(e.detail ?? "")) await queueCiFailed(ctx, e.target, e.sha!);
+        if (["failure", "timed_out"].includes(e.detail ?? "")) {
+          await queueCiFailed(ctx, e.target, e.sha!);
+          await ctx.db.setUpgradePrState(e.target, "failing");
+        }
         await onPrMoved(ctx, e.target);
         break;
       case "pull_request_review.submitted":
@@ -186,6 +190,7 @@ export async function applyEvent(ctx: Ctx, n: Normalised): Promise<void> {
       case "release.published":
         // Once per tag: the wake's sha column holds the tag.
         await ctx.db.queueWake({ trigger: "release_announce", target: e.target, sha: e.detail!, agent: "felix", delayMinutes: ANNOUNCE_DELAY });
+        await startUpgrade(ctx, parseTarget(e.target) as RepoRef, e.detail!);
         break;
     }
     await ctx.db.audit({ event_type: `github.${e.event}.${e.action}`, detail: { target: e.target, delivery: e.delivery, ...(e.detail ? { detail: e.detail } : {}) } });
@@ -210,6 +215,7 @@ async function queueCiFailed(ctx: Ctx, target: string, sha: string) {
 /** A PR or issue was merged or closed: its open decisions lapse, its review gets an outcome, its wakes are dropped. */
 export async function onClosed(ctx: Ctx, target: string, how: "merged" | "closed", actor: string | null) {
   const by = actor ? ` by ${actor}` : "";
+  await ctx.db.setUpgradePrState(target, how === "merged" ? "merged" : "closed");
   for (const d of await ctx.db.openDecisionsOn(target)) {
     if (ENDED_BY_CLOSE.includes(d.kind)) await lapse(ctx, d.id, d.agent, `${how} on GitHub${by}`, { by: actor, via: "github" });
   }

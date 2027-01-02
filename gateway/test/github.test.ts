@@ -25,6 +25,7 @@ import {
   triageCheck,
   triagePrompt,
 } from "../src/githubEvents";
+import { refreshRepo } from "../src/dependencies";
 import worker from "../src/index";
 import { handleTool } from "../src/tools";
 import { verifyGitHub } from "../src/webhookVerify";
@@ -1271,5 +1272,72 @@ describe("refreshing the dependency graph on a push (decision 102)", () => {
     }
     await apply(ctx, "push", push({ modified: ["src/index.ts"] }));
     expect((await ctx.db.allManifests()).manifests).toEqual([]);
+  });
+});
+
+describe("following a release to Dependabot's PRs (decision 102)", () => {
+  const CG = "accordproject/concerto-codegen";
+  const mk = (state: "OPEN" | "MERGED" = "OPEN") => {
+    const gh = fakeGitHub({ state });
+    const put = (r: string, text: string) => {
+      gh.trees[`accordproject/${r}@h1`] = ["package.json"];
+      gh.fileContents[`accordproject/${r}@h1:package.json`] = text;
+    };
+    put("concerto", JSON.stringify({ name: "@accordproject/concerto-core", version: "5.2.0" }));
+    put("concerto-codegen", JSON.stringify({ name: "@accordproject/concerto-codegen", dependencies: { "@accordproject/concerto-core": "^4.0.0" } }));
+    put("template-playground", JSON.stringify({ name: "@accordproject/template-playground" }));
+    gh.defaultHead = async () => ({ branch: "main", sha: "h1" });
+    const repos = ["concerto", "concerto-codegen", "template-playground"].map((r) => `accordproject/${r}`);
+    const t = setup(gh, { network: { ...NETWORK, github_wakes: WAKES, repos, date_versioned: ["accordproject/template-playground"] } as never });
+    return t;
+  };
+  /** The dependants' manifests are already known, as after the daily refresh. */
+  const known = async (ctx: Ctx) => refreshRepo(ctx, { owner: "accordproject", repo: "concerto-codegen" });
+  const release = (full: string, tag: string) => ({ action: "published", repository: repo(full), sender: { login: "samlee", type: "User" }, release: { tag_name: tag, draft: false, prerelease: false } });
+  const botPr = (o: { bot?: boolean; number?: number } = {}) => {
+    const bot = o.bot ?? true;
+    return prEvent(
+      "opened",
+      { number: o.number ?? 7, user: { login: bot ? "dependabot[bot]" : "contrib", type: bot ? "Bot" : "User" } },
+      { repository: repo(CG), sender: { login: bot ? "dependabot[bot]" : "contrib", type: bot ? "Bot" : "User" } },
+    );
+  };
+  const prs = async (ctx: Ctx) => (await ctx.db.openUpgrades())[0]?.prs.map((p) => [p.target, p.state]);
+
+  it("starts an upgrade from a release, keeping the announcement, and none for a date-versioned repo", async () => {
+    const { ctx } = mk();
+    await known(ctx);
+    await apply(ctx, "release", release("accordproject/concerto", "v5.3.0"));
+    const [u] = await ctx.db.openUpgrades();
+    expect(u).toMatchObject({ repo: "accordproject/concerto", tag: "v5.3.0", npm_state: "pending", dependants: [CG] });
+    expect((await wakes(ctx)).map((w) => w.trigger)).toEqual(["release_announce"]);
+    await apply(ctx, "release", release("accordproject/template-playground", "v2027.01.02"));
+    expect((await ctx.db.openUpgrades()).length).toBe(1);
+  });
+
+  it("links Dependabot's PR in a dependant, not a contributor's", async () => {
+    const { ctx } = mk();
+    await known(ctx);
+    await apply(ctx, "release", release("accordproject/concerto", "v5.3.0"));
+    await apply(ctx, "pull_request", botPr({ bot: false, number: 6 }));
+    expect(await prs(ctx)).toEqual([]);
+    await apply(ctx, "pull_request", botPr());
+    expect(await prs(ctx)).toEqual([[`${CG}#7`, "open"]]);
+  });
+
+  it("counts a linked PR as tracked: failed CI queues a fix wake and the state becomes failing; merging sets merged", async () => {
+    const { ctx, gh } = mk();
+    await known(ctx);
+    await known(ctx);
+    await apply(ctx, "release", release("accordproject/concerto", "v5.3.0"));
+    await apply(ctx, "pull_request", botPr());
+    await (ctx.db as any).db.prepare("DELETE FROM github_wakes").run();
+    const run = { action: "completed", repository: repo(CG), workflow_run: { event: "pull_request", head_sha: HEAD, conclusion: "failure", pull_requests: [{ number: 7, base: { repo: { id: 1 } } }], repository: { id: 1 } } };
+    await apply(ctx, "workflow_run", run);
+    expect((await wakes(ctx)).map((w) => w.trigger)).toContain("ci_failed");
+    expect(await prs(ctx)).toEqual([[`${CG}#7`, "failing"]]);
+    gh.pr.state = "MERGED";
+    await apply(ctx, "pull_request", { ...botPr(), action: "closed", pull_request: { ...botPr().pull_request, merged: true } });
+    expect(await prs(ctx)).toEqual([[`${CG}#7`, "merged"]]);
   });
 });

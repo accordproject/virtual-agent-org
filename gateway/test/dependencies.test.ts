@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Db } from "../src/db";
 import { NETWORK, fakeGitHub, fakeNpm, makeTestCtx, memoryD1 } from "./helpers";
-import { attention, behind, dependants, loadGraph, parseManifest, refreshDue, refreshRepo, upstreams } from "../src/dependencies";
+import { attention, behind, checkUpgrades, dependants, linkBumpPr, loadGraph, parseManifest, refreshDue, refreshRepo, startUpgrade, upstreams } from "../src/dependencies";
 import { NpmRegistry } from "../src/npm";
 import { bumpSize, latestStable, parseVersion, satisfies } from "../src/semver";
 
@@ -355,5 +355,101 @@ describe("the dependency graph queries (decision 102)", () => {
     expect((await attention(ctx, g, new Date(now.getTime() + 15 * 86_400_000))).some((l) => l.includes("open for 15 days"))).toBe(true);
     await ctx.db.setUpgradeNpm(id, "failed");
     expect((await attention(ctx, g, now))[0]).toContain("npm check failed");
+  });
+});
+
+describe("following a release to its dependants (decision 102)", () => {
+  const CONCERTO = { owner: "accordproject", repo: "concerto" };
+  const manifest = (name: string, deps: Record<string, string> = {}, extra: object = {}) => JSON.stringify({ name, version: "5.2.0", dependencies: deps, ...extra });
+  function setup(npmVersions: Record<string, string[] | null> = {}) {
+    const gh = fakeGitHub();
+    const put = (repo: string, text: string) => {
+      gh.trees[`accordproject/${repo}@h1`] = ["package.json"];
+      gh.fileContents[`accordproject/${repo}@h1:package.json`] = text;
+    };
+    put("concerto", manifest("@accordproject/concerto-core"));
+    put("concerto-codegen", manifest("@accordproject/concerto-codegen", { "@accordproject/concerto-core": "^5.0.0" }));
+    put("markdown-transform", manifest("@accordproject/markdown-transform", { "@accordproject/concerto-core": "^4.0.0" }));
+    put("template-playground", manifest("@accordproject/template-playground"));
+    gh.defaultHead = async () => ({ branch: "main", sha: "h1" });
+    const npm = fakeNpm(npmVersions);
+    const repos = ["concerto", "concerto-codegen", "markdown-transform", "template-playground"].map((r) => `accordproject/${r}`);
+    const t = makeTestCtx({ github: async () => gh as never, npm: npm as never, network: { ...NETWORK, repos, date_versioned: ["accordproject/template-playground"] } as never });
+    return { ...t, gh };
+  }
+  const auditCount = async (ctx: any, type: string) => (await ctx.db.db.prepare("SELECT COUNT(*) AS n FROM audit WHERE event_type = ?").bind(type).first()).n;
+
+  it("starts an upgrade with the published packages and the direct dependants", async () => {
+    const { ctx } = setup();
+    for (const r of ["concerto-codegen", "markdown-transform"]) await refreshRepo(ctx, { owner: "accordproject", repo: r });
+    const id = await startUpgrade(ctx, CONCERTO, "v5.3.0");
+    expect(id).toBeGreaterThan(0);
+    const [u] = await ctx.db.openUpgrades();
+    expect(u).toMatchObject({ repo: "accordproject/concerto", tag: "v5.3.0", npm_state: "pending", packages: [{ name: "@accordproject/concerto-core", version: "5.3.0" }] });
+    expect(u.dependants).toEqual(["accordproject/concerto-codegen", "accordproject/markdown-transform"]);
+    expect(await startUpgrade(ctx, CONCERTO, "v5.3.0")).toBeNull();
+  });
+
+  it("skips date-versioned repos, pre-releases, odd tags and repos that publish nothing", async () => {
+    const { ctx, gh } = setup();
+    expect(await startUpgrade(ctx, { owner: "accordproject", repo: "template-playground" }, "v2027.01.02")).toBeNull();
+    expect(await startUpgrade(ctx, CONCERTO, "v5.3.0-beta.1")).toBeNull();
+    expect(await startUpgrade(ctx, CONCERTO, "nightly")).toBeNull();
+    gh.fileContents["accordproject/concerto@h1:package.json"] = JSON.stringify({ name: "@accordproject/concerto-core", private: true });
+    expect(await startUpgrade(ctx, CONCERTO, "v5.4.0")).toBeNull();
+    expect(await ctx.db.openUpgrades()).toEqual([]);
+  });
+
+  it("marks an upgrade published when npm lists every package, and records the latest", async () => {
+    const { ctx } = setup({ "@accordproject/concerto-core": ["5.2.0", "5.3.0"] });
+    await refreshRepo(ctx, { owner: "accordproject", repo: "markdown-transform" });
+    await startUpgrade(ctx, CONCERTO, "v5.3.0");
+    await checkUpgrades(ctx);
+    expect((await ctx.db.openUpgrades())[0].npm_state).toBe("published");
+    expect((await ctx.db.npmLatest())["@accordproject/concerto-core"]).toBe("5.3.0");
+  });
+
+  it("fails an upgrade npm still doesn't list after an hour, with an audit row", async () => {
+    const { ctx } = setup({ "@accordproject/concerto-core": ["5.2.0"] });
+    await refreshRepo(ctx, { owner: "accordproject", repo: "markdown-transform" });
+    await startUpgrade(ctx, CONCERTO, "v5.3.0");
+    await checkUpgrades(ctx, new Date(Date.now() + 30 * 60_000));
+    expect((await ctx.db.openUpgrades())[0].npm_state).toBe("pending");
+    await checkUpgrades(ctx, new Date(Date.now() + 61 * 60_000));
+    expect((await ctx.db.openUpgrades())[0].npm_state).toBe("failed");
+    expect(await auditCount(ctx, "gateway.upgrade_npm_failed")).toBe(1);
+  });
+
+  it("finishes an upgrade once every dependant's range admits the version or its PR is planning", async () => {
+    const { ctx } = setup({ "@accordproject/concerto-core": ["5.3.0"] });
+    for (const r of ["concerto-codegen", "markdown-transform"]) await refreshRepo(ctx, { owner: "accordproject", repo: r });
+    const id = (await startUpgrade(ctx, CONCERTO, "v5.3.0"))!;
+    await checkUpgrades(ctx);
+    // codegen's ^5.0.0 admits 5.3.0; markdown-transform's ^4.0.0 doesn't.
+    expect((await ctx.db.openUpgrades()).map((u) => u.id)).toEqual([id]);
+    await ctx.db.linkUpgradePr(id, "accordproject/markdown-transform#4");
+    await checkUpgrades(ctx);
+    expect((await ctx.db.openUpgrades()).length).toBe(1);
+    await ctx.db.setUpgradePrState("accordproject/markdown-transform#4", "planning");
+    await checkUpgrades(ctx);
+    expect(await ctx.db.openUpgrades()).toEqual([]);
+  });
+
+  it("counts a dependant with no edge on the packages as done, and keeps waiting while npm is pending", async () => {
+    const { ctx } = setup({ "@accordproject/concerto-core": ["5.2.0"] });
+    const id = (await ctx.db.createUpgrade({ repo: "accordproject/concerto", tag: "v5.3.0", packages: [{ name: "@accordproject/concerto-core", version: "5.3.0" }], dependants: ["accordproject/gone"] }))!;
+    await checkUpgrades(ctx, new Date(Date.now() + 60_000));
+    expect((await ctx.db.openUpgrades()).map((u) => u.id)).toEqual([id]);
+    await checkUpgrades(ctx, new Date(Date.now() + 61 * 60_000));
+    expect(await ctx.db.openUpgrades()).toEqual([]);
+  });
+
+  it("links a PR to each open upgrade that lists its repo", async () => {
+    const { ctx } = setup();
+    for (const r of ["concerto-codegen", "markdown-transform"]) await refreshRepo(ctx, { owner: "accordproject", repo: r });
+    await startUpgrade(ctx, CONCERTO, "v5.3.0");
+    expect(await linkBumpPr(ctx, "accordproject/concerto-codegen#7")).toBe(1);
+    expect(await linkBumpPr(ctx, "accordproject/concerto#7")).toBe(0);
+    expect((await ctx.db.openUpgrades())[0].prs.map((p) => [p.target, p.state])).toEqual([["accordproject/concerto-codegen#7", "open"]]);
   });
 });

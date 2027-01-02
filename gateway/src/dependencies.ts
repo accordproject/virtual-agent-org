@@ -1,10 +1,10 @@
 // The dependency graph (decision 102): which repos in scope depend on which Accord Project
 // packages, read from each repo's package.json files and refreshed from push events and daily.
 import { outOfSubrequests, type Ctx } from "./context";
-import { inScope } from "./actions";
+import { dateVersioned, inScope } from "./actions";
 import type { ManifestRow } from "./db";
 import { parseTarget, type RepoRef } from "./github";
-import { bumpSize, latestStable, satisfies } from "./semver";
+import { bumpSize, latestStable, parseVersion, satisfies } from "./semver";
 
 export type DepKind = "dependencies" | "devDependencies" | "peerDependencies" | "optionalDependencies";
 const KINDS: DepKind[] = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"];
@@ -224,4 +224,89 @@ export async function attention(ctx: Ctx, _g: Graph, now = new Date()): Promise<
     if (age > STALE_UPGRADE_DAYS * 86_400_000) lines.push(`The upgrade from ${label} has been open for ${Math.floor(age / 86_400_000)} days.`);
   }
   return lines;
+}
+
+/** Minutes an upgrade waits for its packages to appear on npm before the check is marked failed. */
+export const NPM_WAIT_MINUTES = 60;
+
+/**
+ * Records the upgrade a published release starts: the repo's published packages at the
+ * tag's version, and the repos in scope that depend on them directly. Null when the repo
+ * is date-versioned, the tag isn't a stable semver, the repo publishes nothing, or the
+ * release is already recorded.
+ */
+export async function startUpgrade(ctx: Ctx, repo: RepoRef, tag: string): Promise<number | null> {
+  const key = `${repo.owner}/${repo.repo}`.toLowerCase();
+  if (dateVersioned(ctx, key)) return null;
+  const v = parseVersion(tag);
+  if (!v || v.pre !== null) return null;
+  const version = tag.trim().replace(/^v/, "");
+  await refreshRepo(ctx, repo);
+  const g = await loadGraph(ctx);
+  const packages = Object.entries(g.packages)
+    .filter(([, p]) => p.repo === key)
+    .map(([name]) => ({ name, version }));
+  if (!packages.length) return null;
+  const direct = dependants(g, key)
+    .filter((d) => d.depth === 1)
+    .map((d) => d.repo);
+  const id = await ctx.db.createUpgrade({ repo: key, tag, packages, dependants: direct });
+  if (id !== null) await ctx.db.audit({ event_type: "gateway.upgrade_started", detail: { repo: key, tag, packages: packages.map((p) => p.name), dependants: direct } });
+  return id;
+}
+
+/**
+ * Every cron tick: moves pending upgrades on once npm lists their packages (or fails them
+ * after an hour), and finishes an upgrade when each dependant's range admits the version
+ * or its Dependabot PR is in planning.
+ */
+export async function checkUpgrades(ctx: Ctx, now = new Date()): Promise<void> {
+  const open = await ctx.db.openUpgrades();
+  if (!open.length) return;
+  let graph: Graph | null = null;
+  for (const u of open) {
+    let state = u.npm_state;
+    if (state === "pending") {
+      const lists = new Map<string, string[]>();
+      let all = true;
+      for (const p of u.packages) {
+        const versions = (await ctx.npm.versions(p.name)) ?? [];
+        lists.set(p.name, versions);
+        if (!versions.includes(p.version)) all = false;
+      }
+      if (all) {
+        for (const [name, versions] of lists) await ctx.db.setNpmLatest(name, latestStable(versions));
+        await ctx.db.setUpgradeNpm(u.id, "published");
+        state = "published";
+      } else if (now.getTime() - Date.parse(`${u.created_at.replace(" ", "T")}Z`) >= NPM_WAIT_MINUTES * 60_000) {
+        await ctx.db.setUpgradeNpm(u.id, "failed");
+        await ctx.db.audit({ event_type: "gateway.upgrade_npm_failed", detail: { repo: u.repo, tag: u.tag, packages: u.packages.map((p) => p.name) } });
+        state = "failed";
+      }
+    }
+    if (state === "pending") continue;
+    graph ??= await loadGraph(ctx);
+    const versions = new Map(u.packages.map((p) => [p.name, p.version]));
+    const done = u.dependants.every((d) => {
+      const edges = graph!.edges.filter((e) => e.repo === d.toLowerCase() && versions.has(e.from));
+      if (!edges.length) return true;
+      if (edges.some((e) => satisfies(versions.get(e.from)!, e.range))) return true;
+      return u.prs.some((p) => p.state === "planning" && p.target.toLowerCase().startsWith(`${d.toLowerCase()}#`));
+    });
+    if (done) await ctx.db.finishUpgrade(u.id);
+  }
+}
+
+/** Links a Dependabot PR to every open upgrade that lists its repo as a dependant. Returns how many. */
+export async function linkBumpPr(ctx: Ctx, target: string): Promise<number> {
+  const ref = parseTarget(target);
+  if (!ref) return 0;
+  const repo = `${ref.owner}/${ref.repo}`.toLowerCase();
+  let n = 0;
+  for (const u of await ctx.db.openUpgrades()) {
+    if (u.npm_state === "failed" || !u.dependants.some((d) => d.toLowerCase() === repo)) continue;
+    await ctx.db.linkUpgradePr(u.id, target);
+    n++;
+  }
+  return n;
 }
