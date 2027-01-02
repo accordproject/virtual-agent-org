@@ -59,6 +59,46 @@ export interface Decision {
   decided_by?: string | null;
   /** How: network, auto, ada, github or lapsed (decision 100). */
   decided_via?: DecidedVia | null;
+  /** 1 when only a maintainer is asked (decision 102). */
+  maintainers_only?: number;
+  /** When the owner was told it had waited too long (decision 102). */
+  owner_notified_at?: string | null;
+}
+
+/** One package.json to store for a repo (decision 102). */
+export interface ManifestRow {
+  path: string;
+  name: string | null;
+  version: string | null;
+  private: boolean;
+  deps: { dep: string; range: string; kind: string }[];
+}
+export interface Manifest {
+  repo: string;
+  path: string;
+  sha: string;
+  name: string | null;
+  version: string | null;
+  private: number;
+  refreshed_at: string;
+}
+export interface ManifestDep {
+  repo: string;
+  path: string;
+  dep: string;
+  range: string;
+  kind: string;
+}
+export interface Upgrade {
+  id: number;
+  repo: string;
+  tag: string;
+  packages: { name: string; version: string }[];
+  npm_state: string;
+  created_at: string;
+  done_at: string | null;
+  dependants: string[];
+  prs: { target: string; state: string; opened_at: string }[];
 }
 
 /** How a decision was settled (decision 100). */
@@ -654,11 +694,139 @@ export class Db {
       .prepare(
         "SELECT 1 AS x WHERE EXISTS (SELECT 1 FROM reviews WHERE target = ?) " +
           "OR EXISTS (SELECT 1 FROM decisions WHERE lower(target) = ? AND status = 'open') " +
-          "OR EXISTS (SELECT 1 FROM github_wakes WHERE target = ? AND status IN ('pending', 'starting', 'started'))",
+          "OR EXISTS (SELECT 1 FROM github_wakes WHERE target = ? AND status IN ('pending', 'starting', 'started')) " +
+          "OR EXISTS (SELECT 1 FROM upgrade_prs WHERE target = ? AND state IN ('open', 'failing', 'planning'))",
       )
-      .bind(t, t, t)
+      .bind(t, t, t, t)
       .first();
     return !!row;
+  }
+
+  // ---- dependencies (decision 102) ------------------------------------------
+
+  /** Replaces a repo's stored manifests in one batch. */
+  async replaceManifests(repo: string, sha: string, rows: ManifestRow[]): Promise<void> {
+    const r = repo.toLowerCase();
+    const stmts = [
+      this.db.prepare("DELETE FROM manifests WHERE repo = ?").bind(r),
+      this.db.prepare("DELETE FROM manifest_deps WHERE repo = ?").bind(r),
+    ];
+    for (const m of rows) {
+      stmts.push(
+        this.db
+          .prepare("INSERT INTO manifests (repo, path, sha, name, version, private) VALUES (?, ?, ?, ?, ?, ?)")
+          .bind(r, m.path, sha, m.name, m.version, m.private ? 1 : 0),
+      );
+      for (const d of m.deps) {
+        stmts.push(
+          this.db
+            .prepare("INSERT OR REPLACE INTO manifest_deps (repo, path, dep, range, kind) VALUES (?, ?, ?, ?, ?)")
+            .bind(r, m.path, d.dep, d.range, d.kind),
+        );
+      }
+    }
+    await this.db.batch(stmts);
+  }
+
+  async allManifests(): Promise<{ manifests: Manifest[]; deps: ManifestDep[] }> {
+    const m = await this.db.prepare("SELECT * FROM manifests ORDER BY repo, path").all<Manifest>();
+    const d = await this.db.prepare("SELECT * FROM manifest_deps ORDER BY repo, path, dep, kind").all<ManifestDep>();
+    return { manifests: m.results, deps: d.results };
+  }
+
+  async manifestsRefreshedAt(repo: string): Promise<string | null> {
+    const row = await this.db
+      .prepare("SELECT max(refreshed_at) AS at FROM manifests WHERE repo = ?")
+      .bind(repo.toLowerCase())
+      .first<{ at: string | null }>();
+    return row?.at ?? null;
+  }
+
+  async setNpmLatest(name: string, latest: string | null) {
+    await this.db
+      .prepare(
+        "INSERT INTO npm_packages (name, latest, checked_at) VALUES (?, ?, datetime('now')) " +
+          "ON CONFLICT(name) DO UPDATE SET latest = excluded.latest, checked_at = excluded.checked_at",
+      )
+      .bind(name, latest)
+      .run();
+  }
+
+  async npmLatest(): Promise<Record<string, string | null>> {
+    const r = await this.db.prepare("SELECT name, latest FROM npm_packages").all<{ name: string; latest: string | null }>();
+    return Object.fromEntries(r.results.map((x) => [x.name, x.latest]));
+  }
+
+  /** Records an upgrade; null when (repo, tag) is already recorded. */
+  async createUpgrade(u: {
+    repo: string;
+    tag: string;
+    packages: { name: string; version: string }[];
+    dependants: string[];
+  }): Promise<number | null> {
+    const repo = u.repo.toLowerCase();
+    const r = await this.db
+      .prepare("INSERT OR IGNORE INTO upgrades (repo, tag, packages) VALUES (?, ?, ?)")
+      .bind(repo, u.tag, JSON.stringify(u.packages))
+      .run();
+    if (!(r.meta?.changes ?? 0)) return null;
+    const row = await this.db.prepare("SELECT id FROM upgrades WHERE repo = ? AND tag = ?").bind(repo, u.tag).first<{ id: number }>();
+    const id = row!.id;
+    if (u.dependants.length) {
+      await this.db.batch(
+        u.dependants.map((d) =>
+          this.db.prepare("INSERT OR IGNORE INTO upgrade_dependants (upgrade_id, repo) VALUES (?, ?)").bind(id, d.toLowerCase()),
+        ),
+      );
+    }
+    return id;
+  }
+
+  async openUpgrades(): Promise<Upgrade[]> {
+    const ups = await this.db.prepare("SELECT * FROM upgrades WHERE done_at IS NULL ORDER BY id").all<any>();
+    const deps = await this.db.prepare("SELECT upgrade_id, repo FROM upgrade_dependants ORDER BY repo").all<{ upgrade_id: number; repo: string }>();
+    const prs = await this.db
+      .prepare("SELECT upgrade_id, target, state, opened_at FROM upgrade_prs ORDER BY opened_at, target")
+      .all<{ upgrade_id: number; target: string; state: string; opened_at: string }>();
+    return ups.results.map((u) => ({
+      ...u,
+      packages: JSON.parse(u.packages),
+      dependants: deps.results.filter((d) => d.upgrade_id === u.id).map((d) => d.repo),
+      prs: prs.results
+        .filter((p) => p.upgrade_id === u.id)
+        .map((p) => ({ target: p.target, state: p.state, opened_at: p.opened_at })),
+    }));
+  }
+
+  async setUpgradeNpm(id: number, state: "pending" | "published" | "failed") {
+    await this.db.prepare("UPDATE upgrades SET npm_state = ? WHERE id = ?").bind(state, id).run();
+  }
+
+  async finishUpgrade(id: number) {
+    await this.db.prepare("UPDATE upgrades SET done_at = datetime('now') WHERE id = ?").bind(id).run();
+  }
+
+  async linkUpgradePr(upgradeId: number, target: string) {
+    await this.db
+      .prepare("INSERT OR IGNORE INTO upgrade_prs (upgrade_id, target) VALUES (?, ?)")
+      .bind(upgradeId, target.toLowerCase())
+      .run();
+  }
+
+  /** Sets the state of a PR in every upgrade it is linked to. */
+  async setUpgradePrState(target: string, state: string) {
+    await this.db.prepare("UPDATE upgrade_prs SET state = ? WHERE target = ?").bind(state, target.toLowerCase()).run();
+  }
+
+  upgradeIssue(key: string) {
+    return this.db.prepare("SELECT * FROM upgrade_issues WHERE key = ?").bind(key).first<{ key: string; repo: string; number: number; url: string; created_at: string }>();
+  }
+
+  async recordUpgradeIssue(key: string, repo: string, number: number, url: string) {
+    await this.db
+      .prepare("INSERT OR REPLACE INTO upgrade_issues (key, repo, number, url) VALUES (?, ?, ?, ?)")
+      .bind(key, repo.toLowerCase(), number, url)
+      .run();
   }
 
   /** Whether a ci_fix task for this PR is open or running. */
@@ -868,13 +1036,14 @@ export class Db {
     payload?: unknown;
     session_id?: string;
     tool_use_id?: string;
+    maintainersOnly?: boolean;
   }): Promise<Decision> {
     const seq = await this.next("decision");
     const id = `D-${seq}`;
     await this.db
       .prepare(
-        "INSERT INTO decisions (id, seq, agent, kind, target, summary, rationale, risk, payload, session_id, tool_use_id) " +
-          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO decisions (id, seq, agent, kind, target, summary, rationale, risk, payload, session_id, tool_use_id, maintainers_only) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
       .bind(
         id,
@@ -888,9 +1057,26 @@ export class Db {
         JSON.stringify(d.payload ?? {}),
         d.session_id ?? null,
         d.tool_use_id ?? null,
+        d.maintainersOnly ? 1 : 0,
       )
       .run();
     return (await this.getDecision(id))!;
+  }
+
+  /** Open maintainer-only decisions older than this many days that the owner hasn't been told about (decision 102). */
+  async openMaintainerOnly(olderThanDays: number): Promise<Decision[]> {
+    const r = await this.db
+      .prepare(
+        "SELECT * FROM decisions WHERE status = 'open' AND maintainers_only = 1 AND owner_notified_at IS NULL " +
+          "AND created_at < datetime('now', ?) ORDER BY seq",
+      )
+      .bind(`-${olderThanDays} days`)
+      .all<Decision>();
+    return r.results;
+  }
+
+  async setOwnerNotified(id: string) {
+    await this.db.prepare("UPDATE decisions SET owner_notified_at = datetime('now') WHERE id = ?").bind(id.toUpperCase()).run();
   }
 
   getDecision(id: string) {
