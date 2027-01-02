@@ -1353,4 +1353,25 @@ describe("following a release to Dependabot's PRs (decision 102)", () => {
       expect(await prs(ctx)).toEqual([[`${CG}#7`, state]]);
     }
   });
+
+  it("audits a failing upgrade call and carries on with the event's other handling", async () => {
+    const { ctx } = mk();
+    await known(ctx);
+    const boom = async () => {
+      throw new Error("boom");
+    };
+    (ctx.db as any).openUpgrades = boom;
+    (ctx.db as any).setUpgradePrState = boom;
+    (ctx.db as any).setUpgradePrFailing = boom;
+    await apply(ctx, "pull_request", botPr());
+    expect((await wakes(ctx)).map((w) => w.trigger)).toContain("review");
+    const d = await ctx.db.createDecision({ agent: "mira", kind: "github.merge", target: `${CG}#7`, summary: "Merge", rationale: "ready", risk: "medium", payload: { sha: HEAD, merge_method: "squash" } });
+    const run = { action: "completed", repository: repo(CG), workflow_run: { event: "pull_request", head_sha: HEAD, conclusion: "success", pull_requests: [{ number: 7, base: { repo: { id: 1 } } }], repository: { id: 1 } } };
+    await apply(ctx, "workflow_run", { ...run, workflow_run: { ...run.workflow_run, conclusion: "failure" } });
+    (ctx as any).github = async () => fakeGitHub({ state: "MERGED" });
+    await apply(ctx, "pull_request", { ...botPr(), action: "closed" });
+    expect((await ctx.db.getDecision(d.id))!.status).not.toBe("open");
+    const errs = (await (ctx.db as any).db.prepare("SELECT event_type FROM audit WHERE event_type LIKE 'gateway.upgrade_%_error' ORDER BY id").all()).results.map((r: any) => r.event_type);
+    expect(errs).toEqual(["gateway.upgrade_link_error", "gateway.upgrade_pr_state_error", "gateway.upgrade_pr_state_error"]);
+  });
 });

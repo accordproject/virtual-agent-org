@@ -134,6 +134,15 @@ async function runPulls(ctx: Ctx, repo: RepoRef, run: Payload, repoId?: number):
   return open.filter((x) => x.headRefOid === run.head_sha).map((x) => x.number);
 }
 
+/** Runs upgrade bookkeeping so a failure is audited and never stops the handling around it. */
+async function safely(ctx: Ctx, label: string, fn: () => Promise<unknown>) {
+  try {
+    await fn();
+  } catch (err) {
+    await ctx.db.audit({ event_type: `gateway.${label}_error`, detail: { error: err instanceof Error ? err.message : String(err) } }).catch(() => undefined);
+  }
+}
+
 /** Records one event and applies it. Never throws: a failure is audited, and the daily check catches up. */
 export async function applyEvent(ctx: Ctx, n: Normalised): Promise<void> {
   const e = n.event;
@@ -162,7 +171,7 @@ export async function applyEvent(ctx: Ctx, n: Normalised): Promise<void> {
       case "pull_request.opened":
       case "pull_request.reopened":
       case "pull_request.ready_for_review":
-        if (e.action === "opened" && n.authorBot && e.actor === "dependabot[bot]") await linkBumpPr(ctx, e.target);
+        if (e.action === "opened" && n.authorBot && e.actor === "dependabot[bot]") await safely(ctx, "upgrade_link", () => linkBumpPr(ctx, e.target));
         await queueReview(ctx, e.target, e.sha!, REVIEW_DELAY);
         if (e.action === "opened" && first) await queueFirstResponse(ctx, e.target);
         break;
@@ -174,7 +183,7 @@ export async function applyEvent(ctx: Ctx, n: Normalised): Promise<void> {
         // Decision 63: a tracked PR's failed run gets Mira's diagnosis once its head's runs finish.
         if (["failure", "timed_out"].includes(e.detail ?? "")) {
           await queueCiFailed(ctx, e.target, e.sha!);
-          await ctx.db.setUpgradePrFailing(e.target);
+          await safely(ctx, "upgrade_pr_state", () => ctx.db.setUpgradePrFailing(e.target));
         }
         await onPrMoved(ctx, e.target);
         break;
@@ -190,7 +199,7 @@ export async function applyEvent(ctx: Ctx, n: Normalised): Promise<void> {
       case "release.published":
         // Once per tag: the wake's sha column holds the tag.
         await ctx.db.queueWake({ trigger: "release_announce", target: e.target, sha: e.detail!, agent: "felix", delayMinutes: ANNOUNCE_DELAY });
-        await startUpgrade(ctx, parseTarget(e.target) as RepoRef, e.detail!);
+        await safely(ctx, "upgrade_start", () => startUpgrade(ctx, parseTarget(e.target) as RepoRef, e.detail!));
         break;
     }
     await ctx.db.audit({ event_type: `github.${e.event}.${e.action}`, detail: { target: e.target, delivery: e.delivery, ...(e.detail ? { detail: e.detail } : {}) } });
@@ -215,13 +224,13 @@ async function queueCiFailed(ctx: Ctx, target: string, sha: string) {
 /** A PR or issue was merged or closed: its open decisions lapse, its review gets an outcome, its wakes are dropped. */
 export async function onClosed(ctx: Ctx, target: string, how: "merged" | "closed", actor: string | null) {
   const by = actor ? ` by ${actor}` : "";
-  await ctx.db.setUpgradePrState(target, how === "merged" ? "merged" : "closed");
   for (const d of await ctx.db.openDecisionsOn(target)) {
     if (ENDED_BY_CLOSE.includes(d.kind)) await lapse(ctx, d.id, d.agent, `${how} on GitHub${by}`, { by: actor, via: "github" });
   }
   const review = await ctx.db.latestReview(target);
   if (review && !review.outcome) await ctx.db.setReviewOutcome(target, how, `${how} on GitHub${by}`);
   await ctx.db.dropWakesFor(target, `${how} on GitHub`);
+  await safely(ctx, "upgrade_pr_state", () => ctx.db.setUpgradePrState(target, how === "merged" ? "merged" : "closed"));
 }
 
 /** New commits: decisions made for an older head lapse, since the gateway's head check would refuse them. */

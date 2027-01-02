@@ -466,4 +466,18 @@ describe("following a release to its dependants (decision 102)", () => {
     await checkUpgrades(ctx);
     expect(await ctx.db.openUpgrades()).toEqual([]);
   });
+
+  it("audits one upgrade's failure and still checks the others", async () => {
+    const { ctx } = setup({ "@accordproject/concerto-core": ["5.3.0"], "@accordproject/b": ["1.0.0"] });
+    await ctx.db.createUpgrade({ repo: "accordproject/x", tag: "v1.0.0", packages: [{ name: "@accordproject/x", version: "1.0.0" }], dependants: [] });
+    await ctx.db.createUpgrade({ repo: "accordproject/b", tag: "v1.0.0", packages: [{ name: "@accordproject/b", version: "1.0.0" }], dependants: [] });
+    const real = ctx.npm.versions;
+    (ctx.npm as any).versions = async (n: string) => {
+      if (n === "@accordproject/x") throw new Error("registry down");
+      return real(n);
+    };
+    await checkUpgrades(ctx);
+    expect((await ctx.db.openUpgrades()).map((u) => u.repo)).toEqual(["accordproject/x"]);
+    expect(await auditCount(ctx, "gateway.upgrade_check_error")).toBe(1);
+  });
 });
