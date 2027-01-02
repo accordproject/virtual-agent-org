@@ -613,15 +613,18 @@ describe("dependency_graph", () => {
     const { ctx } = makeTestCtx();
     ctx.network.repos = ["accordproject/concerto", "accordproject/codegen"];
     const empty = JSON.parse(await handleTool(ctx, "felix", "s", "dependency_graph", {}));
-    expect(empty).toMatchObject({ refreshed_oldest: null, behind: [], attention: [], upgrades: [] });
+    expect(empty).toMatchObject({ refreshed_oldest: null, unread: ["accordproject/codegen", "accordproject/concerto"], behind: [], attention: [], upgrades: [] });
     const put = (repo: string, name: string, deps: { dep: string; range: string; kind: "dependencies" }[]) =>
       ctx.db.replaceManifests(repo, "s", [{ path: "package.json", name, version: "1.0.0", private: false, deps }]);
     await put("accordproject/concerto", "@accordproject/concerto-core", []);
+    const half = JSON.parse(await handleTool(ctx, "felix", "s", "dependency_graph", {}));
+    expect(half).toMatchObject({ refreshed_oldest: null, unread: ["accordproject/codegen"] });
     await put("accordproject/codegen", "@accordproject/concerto-codegen", [{ dep: "@accordproject/concerto-core", range: "^5.0.0", kind: "dependencies" }]);
     const out = JSON.parse(await handleTool(ctx, "ada", "s", "dependency_graph", { repo: "accordproject/concerto" }));
     expect(out.dependants).toEqual([{ repo: "accordproject/codegen", depth: 1 }]);
     expect(out.upstreams).toEqual([]);
     expect(out.refreshed_oldest).toBeTruthy();
+    expect(out.unread).toEqual([]);
     const byPkg = JSON.parse(await handleTool(ctx, "vera", "s", "dependency_graph", { package: "@accordproject/concerto-core" }));
     expect(byPkg.dependants).toEqual([{ repo: "accordproject/codegen", depth: 1 }]);
     await expect(handleTool(ctx, "ada", "s", "dependency_graph", { repo: "accordproject/nope" })).rejects.toThrow("isn't in the graph");

@@ -340,6 +340,18 @@ describe("the dependency graph queries (decision 102)", () => {
     ]);
   });
 
+  it("doesn't list a repo's own pins between its packages as behind", async () => {
+    const { ctx } = await fixture();
+    await ctx.db.replaceManifests(A + "concerto", "s", [
+      { path: "package.json", ...man("@accordproject/concerto-core", [["@accordproject/concerto-cto", "5.0.0"]]) },
+      { path: "packages/cto/package.json", ...man("@accordproject/concerto-cto", []) },
+    ]);
+    await ctx.db.setNpmLatest("@accordproject/concerto-cto", "5.2.1");
+    const g = await loadGraph(ctx);
+    expect(g.edges.some((e) => e.from === "@accordproject/concerto-cto")).toBe(true);
+    expect(behind(g).some((b) => b.package === "@accordproject/concerto-cto")).toBe(false);
+  });
+
   it("flags a dependant with no PR after 36 hours, a long-open upgrade and a failed npm check", async () => {
     const { ctx } = await fixture();
     const g = await loadGraph(ctx);
@@ -388,6 +400,49 @@ describe("following a release to its dependants (decision 102)", () => {
     expect(u).toMatchObject({ repo: "accordproject/concerto", tag: "v5.3.0", npm_state: "pending", packages: [{ name: "@accordproject/concerto-core", version: "5.3.0" }] });
     expect(u.dependants).toEqual(["accordproject/concerto-codegen", "accordproject/markdown-transform"]);
     expect(await startUpgrade(ctx, CONCERTO, "v5.3.0")).toBeNull();
+  });
+
+  it("takes only @accordproject packages from a source repo, and ignores fixtures", async () => {
+    const { ctx, gh } = setup({ "@accordproject/concerto-core": ["5.2.0"] });
+    const npm = ctx.npm as any;
+    gh.trees["accordproject/concerto@h1"] = ["package.json", "packages/concerto-core/test/data/zip/test-archive/package.json", "packages/x/package.json"];
+    gh.fileContents["accordproject/concerto@h1:packages/concerto-core/test/data/zip/test-archive/package.json"] = manifest("test-archive", { "@accordproject/concerto-core": "^1.0.0" });
+    gh.fileContents["accordproject/concerto@h1:packages/x/package.json"] = manifest("unscoped-tool");
+    await refreshRepo(ctx, { owner: "accordproject", repo: "markdown-transform" });
+    await startUpgrade(ctx, CONCERTO, "v5.3.0");
+    const [u] = await ctx.db.openUpgrades();
+    expect(u.packages.map((p) => p.name)).toEqual(["@accordproject/concerto-core"]);
+    const { manifests, deps } = await ctx.db.allManifests();
+    expect(manifests.some((m) => m.path.includes("/test/"))).toBe(false);
+    expect(deps.some((d) => d.path.includes("/test/"))).toBe(false);
+    await checkUpgrades(ctx);
+    expect(npm.calls).not.toContain("test-archive");
+    expect((await ctx.db.openUpgrades())[0].npm_state).toBe("pending");
+  });
+
+  it("goes ahead on the stored graph when the refresh fails, and audits", async () => {
+    const { ctx, gh } = setup();
+    await refreshRepo(ctx, CONCERTO);
+    const real = gh.defaultHead;
+    gh.defaultHead = async () => {
+      throw new Error("github down");
+    };
+    expect(await startUpgrade(ctx, CONCERTO, "v5.3.0")).toBeGreaterThan(0);
+    expect(await auditCount(ctx, "gateway.upgrade_refresh_failed")).toBe(1);
+    expect(await auditCount(ctx, "gateway.upgrade_start_failed")).toBe(0);
+    gh.defaultHead = real;
+  });
+
+  it("audits a start failure and starts nothing when the refresh fails and the graph has no packages for the repo", async () => {
+    const { ctx, gh } = setup();
+    gh.defaultHead = async () => {
+      throw new Error("github down");
+    };
+    expect(await startUpgrade(ctx, CONCERTO, "v5.3.0")).toBeNull();
+    expect(await auditCount(ctx, "gateway.upgrade_refresh_failed")).toBe(1);
+    const row = await (ctx.db as any).db.prepare("SELECT detail FROM audit WHERE event_type = 'gateway.upgrade_start_failed'").first();
+    expect(JSON.parse(row.detail)).toEqual({ repo: "accordproject/concerto", tag: "v5.3.0" });
+    expect(await ctx.db.openUpgrades()).toEqual([]);
   });
 
   it("skips date-versioned repos, pre-releases, odd tags and repos that publish nothing", async () => {

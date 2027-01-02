@@ -338,9 +338,12 @@ const HANDLERS: Record<ToolName, Handler> = {
     const g = await loadGraph(ctx);
     if (repo !== undefined && !Object.hasOwn(g.refreshed, repo)) throw new ToolError(`${repo} isn't in the graph`);
     if (pkg !== undefined && !Object.keys(g.packages).some((n) => n.toLowerCase() === pkg.toLowerCase())) throw new ToolError(`${pkg} isn't in the graph`);
+    const unread = Object.keys(g.refreshed).filter((r) => g.refreshed[r] === null).sort();
     const refreshed = Object.values(g.refreshed).filter((v): v is string => v !== null).sort();
     return JSON.stringify({
-      refreshed_oldest: refreshed[0] ?? null,
+      // Null while any repo in scope has never been read: the graph is incomplete.
+      refreshed_oldest: unread.length ? null : refreshed[0] ?? null,
+      unread,
       ...(repo !== undefined ? { dependants: dependants(g, repo), upstreams: upstreams(g, repo) } : {}),
       ...(pkg !== undefined ? { dependants: dependants(g, pkg) } : {}),
       behind: behind(g),

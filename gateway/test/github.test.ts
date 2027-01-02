@@ -30,7 +30,7 @@ import { refreshRepo } from "../src/dependencies";
 import worker from "../src/index";
 import { handleTool } from "../src/tools";
 import { verifyGitHub } from "../src/webhookVerify";
-import { APPROVAL_BODY } from "../src/review";
+import { ACCORD_BUMP_BRANCH, APPROVAL_BODY } from "../src/review";
 import { HEAD, NETWORK, fakeGitHub, makeTestCtx, memoryD1 } from "./helpers";
 
 const SECRET = "gh-webhook-secret";
@@ -1286,6 +1286,8 @@ describe("refreshing the dependency graph on a push (decision 102)", () => {
     const [n] = await normalise(ctx, "push", "d-p1", push({ modified: ["packages/x/package.json"] }));
     expect(n.event).toMatchObject({ target: "accordproject/concerto", event: "push", detail: "abc123" });
     await apply(ctx, "push", push({ added: ["packages/x/package.json"] }));
+    const types = (await (ctx.db as any).db.prepare("SELECT event_type FROM audit WHERE event_type LIKE 'github.push%'").all()).results.map((r: any) => r.event_type);
+    expect(types).toEqual(["github.push"]);
     const { deps } = await ctx.db.allManifests();
     expect(deps.map((d) => [d.repo, d.dep])).toEqual([["accordproject/concerto", "@accordproject/concerto-core"]]);
   });
@@ -1303,7 +1305,7 @@ describe("refreshing the dependency graph on a push (decision 102)", () => {
 describe("following a release to Dependabot's PRs (decision 102)", () => {
   const CG = "accordproject/concerto-codegen";
   const mk = (state: "OPEN" | "MERGED" = "OPEN") => {
-    const gh = fakeGitHub({ state });
+    const gh = fakeGitHub({ state, files: ["package.json", "package-lock.json"] });
     const put = (r: string, text: string) => {
       gh.trees[`accordproject/${r}@h1`] = ["package.json"];
       gh.fileContents[`accordproject/${r}@h1:package.json`] = text;
@@ -1320,11 +1322,11 @@ describe("following a release to Dependabot's PRs (decision 102)", () => {
   /** The dependants' manifests are already known, as after the daily refresh. */
   const known = async (ctx: Ctx) => refreshRepo(ctx, { owner: "accordproject", repo: "concerto-codegen" });
   const release = (full: string, tag: string) => ({ action: "published", repository: repo(full), sender: { login: "samlee", type: "User" }, release: { tag_name: tag, draft: false, prerelease: false } });
-  const botPr = (o: { bot?: boolean; number?: number } = {}) => {
+  const botPr = (o: { bot?: boolean; number?: number; ref?: string } = {}) => {
     const bot = o.bot ?? true;
     return prEvent(
       "opened",
-      { number: o.number ?? 7, user: { login: bot ? "dependabot[bot]" : "contrib", type: bot ? "Bot" : "User" } },
+      { number: o.number ?? 7, head: { sha: HEAD, ref: o.ref ?? `${ACCORD_BUMP_BRANCH}concerto-core-5.3.0` }, user: { login: bot ? "dependabot[bot]" : "contrib", type: bot ? "Bot" : "User" } },
       { repository: repo(CG), sender: { login: bot ? "dependabot[bot]" : "contrib", type: bot ? "Bot" : "User" } },
     );
   };
@@ -1349,6 +1351,46 @@ describe("following a release to Dependabot's PRs (decision 102)", () => {
     expect(await prs(ctx)).toEqual([]);
     await apply(ctx, "pull_request", botPr());
     expect(await prs(ctx)).toEqual([[`${CG}#7`, "open"]]);
+  });
+
+  it("links only Dependabot's @accordproject group PR, not its other branches", async () => {
+    const { ctx } = mk();
+    await known(ctx);
+    await apply(ctx, "release", release("accordproject/concerto", "v5.3.0"));
+    await apply(ctx, "pull_request", botPr({ ref: "dependabot/npm_and_yarn/lodash-4.17.22" }));
+    expect(await prs(ctx)).toEqual([]);
+    expect(await ctx.db.isUpgradePr(`${CG}#7`)).toBe(false);
+  });
+
+  it("links a group PR to an upgrade that finished first because the range already admitted the version", async () => {
+    const { ctx } = mk();
+    await known(ctx);
+    await apply(ctx, "release", release("accordproject/concerto", "v5.3.0"));
+    const [u] = await ctx.db.openUpgrades();
+    await ctx.db.finishUpgrade(u.id);
+    expect(await ctx.db.openUpgrades()).toEqual([]);
+    await apply(ctx, "pull_request", botPr());
+    expect(await ctx.db.isTracked(`${CG}#7`)).toBe(true);
+    expect(await ctx.db.isUpgradePr(`${CG}#7`)).toBe(true);
+    // Not once the upgrade finished more than 14 days ago.
+    await (ctx.db as any).db.prepare("UPDATE upgrades SET done_at = datetime('now', '-15 days')").run();
+    await apply(ctx, "pull_request", botPr({ number: 9 }));
+    expect(await ctx.db.isUpgradePr(`${CG}#9`)).toBe(false);
+  });
+
+  it("puts a failing PR back to open when its checks pass, and leaves other states alone", async () => {
+    const { ctx } = mk();
+    await known(ctx);
+    await apply(ctx, "release", release("accordproject/concerto", "v5.3.0"));
+    await apply(ctx, "pull_request", botPr());
+    const run = (conclusion: string) => ({ action: "completed", repository: repo(CG), workflow_run: { event: "pull_request", head_sha: HEAD, conclusion, pull_requests: [{ number: 7, base: { repo: { id: 1 } } }], repository: { id: 1 } } });
+    await apply(ctx, "workflow_run", run("failure"));
+    expect(await prs(ctx)).toEqual([[`${CG}#7`, "failing"]]);
+    await apply(ctx, "workflow_run", run("success"));
+    expect(await prs(ctx)).toEqual([[`${CG}#7`, "open"]]);
+    await ctx.db.setUpgradePrState(`${CG}#7`, "planning");
+    await apply(ctx, "workflow_run", run("success"));
+    expect(await prs(ctx)).toEqual([[`${CG}#7`, "planning"]]);
   });
 
   it("counts a linked PR as tracked: failed CI queues a fix wake and the state becomes failing; merging sets merged", async () => {
@@ -1390,6 +1432,16 @@ describe("following a release to Dependabot's PRs (decision 102)", () => {
       await mergeIn(ctx, `${CG}#7`);
       await mergeIn(ctx, `${CG}#8`);
       expect((await bumps(ctx)).map((w) => [w.target, w.sha, w.agent, w.status])).toEqual([[CG, today(), "felix", "pending"]]);
+    });
+
+    it("queues none for a lockfile-only bump, and one when package.json changed", async () => {
+      const { ctx, gh } = await setupLinked();
+      gh.pullFiles = async () => ["package-lock.json"];
+      await mergeIn(ctx, `${CG}#7`);
+      expect(await bumps(ctx)).toEqual([]);
+      gh.pullFiles = async () => ["package-lock.json", "packages/a/package.json"];
+      await mergeIn(ctx, `${CG}#8`);
+      expect((await bumps(ctx)).length).toBe(1);
     });
 
     it("queues none for a repo nothing depends on, or for a PR that is not linked", async () => {
@@ -1437,7 +1489,7 @@ describe("following a release to Dependabot's PRs (decision 102)", () => {
     const boom = async () => {
       throw new Error("boom");
     };
-    (ctx.db as any).openUpgrades = boom;
+    (ctx.db as any).linkableUpgrades = boom;
     (ctx.db as any).setUpgradePrState = boom;
     (ctx.db as any).setUpgradePrFailing = boom;
     await apply(ctx, "pull_request", botPr());

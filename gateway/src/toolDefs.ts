@@ -275,7 +275,7 @@ export const TOOLS = {
   dependency_graph: {
     owner: null,
     description:
-      "The dependency graph between the Accord Project repos in scope, kept by the gateway from each repo's package.json files (decision 102): who depends on a repo or package, a repo's upstreams, which repos are behind the latest stable release on npm and by how much, open upgrades with their Dependabot PRs and states, and what needs attention. Says how fresh the graph is. Read-only.",
+      "The dependency graph between the Accord Project repos in scope, kept by the gateway from each repo's package.json files (decision 102): who depends on a repo or package, a repo's upstreams, which repos are behind the latest stable release on npm and by how much, open upgrades with their Dependabot PRs and states, and what needs attention. Says how fresh the graph is (`refreshed_oldest`, null while any repo is unread) and lists the repos never read (`unread`). Read-only.",
     input_schema: {
       type: "object",
       properties: {

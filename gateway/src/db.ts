@@ -781,10 +781,24 @@ export class Db {
   }
 
   async openUpgrades(): Promise<Upgrade[]> {
-    const ups = await this.db.prepare("SELECT * FROM upgrades WHERE done_at IS NULL ORDER BY id").all<any>();
-    const deps = await this.db.prepare("SELECT upgrade_id, repo FROM upgrade_dependants WHERE upgrade_id IN (SELECT id FROM upgrades WHERE done_at IS NULL) ORDER BY repo").all<{ upgrade_id: number; repo: string }>();
+    return this.upgradesWhere("done_at IS NULL", []);
+  }
+
+  /** Upgrades that are open, or finished within the last `days` days. */
+  async linkableUpgrades(days: number): Promise<Upgrade[]> {
+    return this.upgradesWhere("(done_at IS NULL OR done_at >= datetime('now', ?))", [`-${days} days`]);
+  }
+
+  private async upgradesWhere(where: string, args: unknown[]): Promise<Upgrade[]> {
+    const ups = await this.db.prepare(`SELECT * FROM upgrades WHERE ${where} ORDER BY id`).bind(...args).all<any>();
+    const ids = `SELECT id FROM upgrades WHERE ${where}`;
+    const deps = await this.db
+      .prepare(`SELECT upgrade_id, repo FROM upgrade_dependants WHERE upgrade_id IN (${ids}) ORDER BY repo`)
+      .bind(...args)
+      .all<{ upgrade_id: number; repo: string }>();
     const prs = await this.db
-      .prepare("SELECT upgrade_id, target, state, opened_at FROM upgrade_prs WHERE upgrade_id IN (SELECT id FROM upgrades WHERE done_at IS NULL) ORDER BY opened_at, target")
+      .prepare(`SELECT upgrade_id, target, state, opened_at FROM upgrade_prs WHERE upgrade_id IN (${ids}) ORDER BY opened_at, target`)
+      .bind(...args)
       .all<{ upgrade_id: number; target: string; state: string; opened_at: string }>();
     return ups.results.map((u) => ({
       ...u,
@@ -824,6 +838,11 @@ export class Db {
   /** Marks a linked PR failing, only while its state is open or failing. */
   async setUpgradePrFailing(target: string) {
     await this.db.prepare("UPDATE upgrade_prs SET state = 'failing' WHERE target = ? AND state IN ('open', 'failing')").bind(target.toLowerCase()).run();
+  }
+
+  /** A failing PR whose checks now pass goes back to open. */
+  async setUpgradePrOpen(target: string) {
+    await this.db.prepare("UPDATE upgrade_prs SET state = 'open' WHERE target = ? AND state = 'failing'").bind(target.toLowerCase()).run();
   }
 
   upgradeIssue(key: string) {

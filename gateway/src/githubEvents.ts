@@ -12,7 +12,7 @@ import { outOfSubrequests, type Ctx } from "./context";
 import { AFTER_RERUN, type DecidedBy, type GitHubEvent, type Wake } from "./db";
 import { parseTarget, type RepoRef } from "./github";
 import { noteAuthFailure } from "./health";
-import { FIRST_TIME, checklist, failed, mergeChecks, prFacts, type PrFacts } from "./review";
+import { ACCORD_BUMP_BRANCH, FIRST_TIME, checklist, failed, mergeChecks, prFacts, type PrFacts } from "./review";
 
 /** Decision kinds about one PR or issue that closing it makes pointless. */
 export const ENDED_BY_CLOSE = ["github.merge", "github.close", "github.approve_ci", "github.comment", "github.first_response", "github.rerun_ci", "github.fix_pr"];
@@ -50,6 +50,8 @@ type Payload = Record<string, any>;
 export interface Normalised {
   event: GitHubEvent;
   authorBot: boolean;
+  /** A pull request's head branch, for the upgrade link. */
+  headRef?: string;
 }
 
 const PR_ACTIONS = ["opened", "synchronize", "closed", "reopened", "ready_for_review", "converted_to_draft"];
@@ -65,10 +67,11 @@ export async function normalise(ctx: Ctx, name: string, delivery: string, p: Pay
   if (!repo || !inScope(ctx, repo)) return [];
   const action = String(p.action ?? "");
   const actor = p.sender?.login ? String(p.sender.login) : null;
-  const one = (number: number, e: Partial<GitHubEvent>, authorBot = false): Normalised[] => [
+  const one = (number: number, e: Partial<GitHubEvent>, authorBot = false, headRef?: string): Normalised[] => [
     {
       event: { delivery, target: `${full}#${number}`.toLowerCase(), event: name, action, actor, association: null, sha: null, detail: null, ...e },
       authorBot,
+      ...(headRef ? { headRef } : {}),
     },
   ];
   const pr = p.pull_request;
@@ -79,6 +82,7 @@ export async function normalise(ctx: Ctx, name: string, delivery: string, p: Pay
         pr.number,
         { sha: pr.head?.sha ?? null, association: pr.author_association ?? null, detail: action === "closed" ? (pr.merged ? "merged" : "closed") : null },
         isBot(pr.user),
+        typeof pr.head?.ref === "string" ? pr.head.ref : undefined,
       );
     case "pull_request_review":
       if (!pr?.number || !["submitted", "dismissed"].includes(action)) return [];
@@ -171,7 +175,7 @@ export async function applyEvent(ctx: Ctx, n: Normalised): Promise<void> {
       case "pull_request.opened":
       case "pull_request.reopened":
       case "pull_request.ready_for_review":
-        if (e.action === "opened" && n.authorBot && e.actor === "dependabot[bot]") await safely(ctx, "upgrade_link", () => linkBumpPr(ctx, e.target));
+        if (e.action === "opened" && n.authorBot && e.actor === "dependabot[bot]" && n.headRef?.startsWith(ACCORD_BUMP_BRANCH)) await safely(ctx, "upgrade_link", () => linkBumpPr(ctx, e.target));
         await queueReview(ctx, e.target, e.sha!, REVIEW_DELAY);
         if (e.action === "opened" && first) await queueFirstResponse(ctx, e.target);
         break;
@@ -179,7 +183,10 @@ export async function applyEvent(ctx: Ctx, n: Normalised): Promise<void> {
         if (first) await queueFirstResponse(ctx, e.target);
         break;
       case "workflow_run.completed":
-        if (e.detail === "success") await queueReview(ctx, e.target, e.sha!, 0);
+        if (e.detail === "success") {
+          await queueReview(ctx, e.target, e.sha!, 0);
+          await safely(ctx, "upgrade_pr_state", () => ctx.db.setUpgradePrOpen(e.target));
+        }
         // Decision 63: a tracked PR's failed run gets Mira's diagnosis once its head's runs finish.
         if (["failure", "timed_out"].includes(e.detail ?? "")) {
           await queueCiFailed(ctx, e.target, e.sha!);
@@ -202,7 +209,7 @@ export async function applyEvent(ctx: Ctx, n: Normalised): Promise<void> {
         await safely(ctx, "upgrade_start", () => startUpgrade(ctx, parseTarget(e.target) as RepoRef, e.detail!));
         break;
     }
-    await ctx.db.audit({ event_type: `github.${e.event}.${e.action}`, detail: { target: e.target, delivery: e.delivery, ...(e.detail ? { detail: e.detail } : {}) } });
+    await ctx.db.audit({ event_type: e.action ? `github.${e.event}.${e.action}` : `github.${e.event}`, detail: { target: e.target, delivery: e.delivery, ...(e.detail ? { detail: e.detail } : {}) } });
   } catch (err) {
     await ctx.db
       .audit({ event_type: "gateway.github_event_error", detail: { target: e.target, event: `${e.event}.${e.action}`, error: err instanceof Error ? err.message : String(err) } })
@@ -244,6 +251,9 @@ async function queueReleaseAfterBump(ctx: Ctx, target: string) {
   if (!ref) return;
   const repo = `${ref.owner}/${ref.repo}`;
   if (!dependants(await loadGraph(ctx), repo).length) return;
+  // A lockfile-only bump changes nothing a release would ship.
+  const files = await (await ctx.github()).pullFiles(ref as Required<RepoRef>);
+  if (!files.some((f) => /(^|\/)package\.json$/.test(f))) return;
   await ctx.db.queueWake({ trigger: "release_after_bump", target: repo, sha: new Date().toISOString().slice(0, 10), agent: "felix" });
 }
 

@@ -9,6 +9,9 @@ import { bumpSize, latestStable, parseVersion, satisfies } from "./semver";
 export type DepKind = "dependencies" | "devDependencies" | "peerDependencies" | "optionalDependencies";
 const KINDS: DepKind[] = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"];
 const SCOPE = "@accordproject/";
+/** A manifest under a directory of this name is a test fixture or an example, not a package. */
+const FIXTURE_DIRS = new Set(["test", "tests", "e2e", "__fixtures__", "fixtures", "examples"]);
+const isFixture = (path: string) => path.split("/").some((seg) => FIXTURE_DIRS.has(seg));
 
 /** A repo's manifests are read again after this long with no push. */
 export const REFRESH_HOURS = 24;
@@ -57,6 +60,7 @@ export async function refreshRepo(ctx: Ctx, repo: RepoRef): Promise<{ manifests:
   const rows: ManifestRow[] = [];
   const skipped: string[] = [];
   for (const path of await gh.manifestPaths(repo, sha)) {
+    if (isFixture(path)) continue;
     const text = await gh.fileText(repo, path, sha);
     const m = text === null ? null : parseManifest(text);
     if (!m) {
@@ -130,7 +134,7 @@ export async function loadGraph(ctx: Ctx): Promise<Graph> {
   for (const m of manifests) {
     if (!scope.has(m.repo)) continue;
     if (!refreshed[m.repo] || m.refreshed_at > refreshed[m.repo]!) refreshed[m.repo] = m.refreshed_at;
-    if (m.name && !m.private) packages[m.name] = { repo: m.repo, latest: latest[m.name] ?? null };
+    if (m.name?.startsWith(SCOPE) && !m.private) packages[m.name] = { repo: m.repo, latest: latest[m.name] ?? null };
   }
   const edges: Graph["edges"] = [];
   for (const d of deps) {
@@ -193,6 +197,8 @@ function rangeFloor(range: string): string | null {
 export function behind(g: Graph): { repo: string; package: string; range: string; latest: string; size: "major" | "minor" | "patch" }[] {
   const out: ReturnType<typeof behind> = [];
   for (const e of g.edges) {
+    // A repo's own packages pin each other; that is its release process, not a dependency to upgrade.
+    if (g.packages[e.from]?.repo === e.repo) continue;
     const latest = g.packages[e.from]?.latest;
     const floor = rangeFloor(e.range);
     if (!latest || !floor || satisfies(latest, e.range)) continue;
@@ -241,12 +247,23 @@ export async function startUpgrade(ctx: Ctx, repo: RepoRef, tag: string): Promis
   const v = parseVersion(tag);
   if (!v || v.pre !== null) return null;
   const version = tag.trim().replace(/^v/, "");
-  await refreshRepo(ctx, repo);
+  let refreshFailed = false;
+  try {
+    await refreshRepo(ctx, repo);
+  } catch (err) {
+    refreshFailed = true;
+    // The release still goes ahead on the graph as last read.
+    await ctx.db.audit({ event_type: "gateway.upgrade_refresh_failed", detail: { repo: key, tag, error: err instanceof Error ? err.message.slice(0, 200) : String(err) } });
+  }
   const g = await loadGraph(ctx);
   const packages = Object.entries(g.packages)
     .filter(([, p]) => p.repo === key)
     .map(([name]) => ({ name, version }));
-  if (!packages.length) return null;
+  if (!packages.length) {
+    // Nothing published is normal; nothing known because the read failed is not.
+    if (refreshFailed) await ctx.db.audit({ event_type: "gateway.upgrade_start_failed", detail: { repo: key, tag } });
+    return null;
+  }
   const direct = dependants(g, key)
     .filter((d) => d.depth === 1)
     .map((d) => d.repo);
@@ -308,13 +325,20 @@ async function checkUpgrade(ctx: Ctx, u: Upgrade, now: Date, graph: Graph | null
   return graph;
 }
 
-/** Links a Dependabot PR to every open upgrade that lists its repo as a dependant. Returns how many. */
+/** Days after an upgrade finishes that Dependabot's PR is still linked to it. */
+export const LINK_GRACE_DAYS = 14;
+
+/**
+ * Links a Dependabot PR to every upgrade that lists its repo as a dependant, is not failed,
+ * and is open or finished in the last 14 days (an upgrade inside the current range finishes
+ * before Dependabot's lockfile-only PR exists). Returns how many.
+ */
 export async function linkBumpPr(ctx: Ctx, target: string): Promise<number> {
   const ref = parseTarget(target);
   if (!ref) return 0;
   const repo = `${ref.owner}/${ref.repo}`.toLowerCase();
   let n = 0;
-  for (const u of await ctx.db.openUpgrades()) {
+  for (const u of await ctx.db.linkableUpgrades(LINK_GRACE_DAYS)) {
     if (u.npm_state === "failed" || !u.dependants.some((d) => d.toLowerCase() === repo)) continue;
     await ctx.db.linkUpgradePr(u.id, target);
     n++;

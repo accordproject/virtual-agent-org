@@ -1205,6 +1205,13 @@ describe("the risk exception for Dependabot's Accord Project bumps (decision 102
       expect(await run({ files: ["package-lock.json"], headRefName: "dependabot/npm_and_yarn/lodash-4.17.22" })).toMatchObject({ risk: "high", accord_bump: false });
       expect(await run({ headRefName: "dependabot/npm_and_yarn/lodash-4.17.22" }, files)).toMatchObject({ risk: "high", accord_bump: false });
     });
+    it("keeps a PR high when GitHub reports more changed files than it listed", async () => {
+      const gh = fakeGitHub({ author: "dependabot", authorType: "Bot", headRefName: "dependabot/npm_and_yarn/accordproject-1a2b3c", files: ["package-lock.json"] });
+      const detail = (gh as any).prDetail;
+      (gh as any).prDetail = async (...a: unknown[]) => ({ ...(await detail(...a)), changedFiles: 2 });
+      const { ctx } = makeTestCtx({ github: async () => gh as any });
+      expect(await prFacts(ctx, REF)).toMatchObject({ risk: "high", accord_bump: false });
+    });
     it("keeps other authors high", async () => {
       expect(await run({ author: "samlee", authorType: "User" }, files)).toMatchObject({ risk: "high", accord_bump: false });
       expect(await run({ authorType: "User" }, files)).toMatchObject({ risk: "high", accord_bump: false });
