@@ -26,6 +26,8 @@ github:
     - accordproject/techdocs
     - accordproject/concerto-docs
     - accordproject/markdown-transform
+    - accordproject/template-archive
+    - accordproject/concerto-cli
   # Repos released with date versions (vYYYY.MM.DD) rather than semver: websites, which
   # nothing depends on by version (decision 96). Each must also be in repos.
   date_versioned:

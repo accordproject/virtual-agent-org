@@ -112,7 +112,9 @@
     "accordproject/apap",
     "accordproject/techdocs",
     "accordproject/concerto-docs",
-    "accordproject/markdown-transform"
+    "accordproject/markdown-transform",
+    "accordproject/template-archive",
+    "accordproject/concerto-cli"
   ],
   "date_versioned": [
     "accordproject/template-playground"
