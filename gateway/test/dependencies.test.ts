@@ -6,6 +6,20 @@ import { NpmRegistry } from "../src/npm";
 import { bumpSize, latestStable, parseVersion, satisfies } from "../src/semver";
 
 describe("semver", () => {
+  it("reads ranges as npm does: || with x-ranges, hyphen ranges, bare tilde, pre-releases", () => {
+    expect(satisfies("2.3.0", "1.x || ^2.0.0")).toBe(true);
+    expect(satisfies("3.0.0", "1.x || ^2.0.0")).toBe(false);
+    expect(satisfies("1.5.0", "1.2.3 - 1.9.0")).toBe(true);
+    expect(satisfies("1.9.1", "1.2.3 - 1.9.0")).toBe(false);
+    expect(satisfies("1.9.0", "~1")).toBe(true);
+    expect(satisfies("2.0.0", "~1")).toBe(false);
+    // npm lets a pre-release match only a range naming a pre-release of the same x.y.z.
+    expect(satisfies("1.0.0-beta.2", ">=1.0.0-beta.1")).toBe(true);
+    expect(satisfies("1.0.1-beta.2", ">=1.0.0-beta.1")).toBe(false);
+    // Not npm ranges, so no match rather than an error.
+    expect(satisfies("1.0.0", "> = 1.0.0")).toBe(false);
+    expect(satisfies("5.2.1", "workspace:^5.0.0")).toBe(false);
+  });
   it("matches caret ranges, including 0.x", () => {
     expect(satisfies("5.2.1", "^5.0.0")).toBe(true);
     expect(satisfies("6.0.0", "^5.0.0")).toBe(false);
