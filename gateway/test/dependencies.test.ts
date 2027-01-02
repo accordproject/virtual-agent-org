@@ -452,4 +452,18 @@ describe("following a release to its dependants (decision 102)", () => {
     expect(await linkBumpPr(ctx, "accordproject/concerto#7")).toBe(0);
     expect((await ctx.db.openUpgrades())[0].prs.map((p) => [p.target, p.state])).toEqual([["accordproject/concerto-codegen#7", "open"]]);
   });
+
+  it("doesn't finish while one of a dependant's manifests is stale", async () => {
+    const { ctx, gh } = setup({ "@accordproject/concerto-core": ["5.3.0"] });
+    gh.trees["accordproject/concerto-codegen@h1"] = ["package.json", "packages/b/package.json"];
+    gh.fileContents["accordproject/concerto-codegen@h1:packages/b/package.json"] = manifest("b", { "@accordproject/concerto-core": "^4.0.0" });
+    await refreshRepo(ctx, { owner: "accordproject", repo: "concerto-codegen" });
+    await startUpgrade(ctx, CONCERTO, "v5.3.0");
+    await checkUpgrades(ctx);
+    expect((await ctx.db.openUpgrades()).length).toBe(1);
+    gh.fileContents["accordproject/concerto-codegen@h1:packages/b/package.json"] = manifest("b", { "@accordproject/concerto-core": "^5.0.0" });
+    await refreshRepo(ctx, { owner: "accordproject", repo: "concerto-codegen" });
+    await checkUpgrades(ctx);
+    expect(await ctx.db.openUpgrades()).toEqual([]);
+  });
 });

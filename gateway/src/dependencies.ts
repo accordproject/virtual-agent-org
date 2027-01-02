@@ -290,7 +290,7 @@ export async function checkUpgrades(ctx: Ctx, now = new Date()): Promise<void> {
     const done = u.dependants.every((d) => {
       const edges = graph!.edges.filter((e) => e.repo === d.toLowerCase() && versions.has(e.from));
       if (!edges.length) return true;
-      if (edges.some((e) => satisfies(versions.get(e.from)!, e.range))) return true;
+      if (edges.every((e) => satisfies(versions.get(e.from)!, e.range))) return true;
       return u.prs.some((p) => p.state === "planning" && p.target.toLowerCase().startsWith(`${d.toLowerCase()}#`));
     });
     if (done) await ctx.db.finishUpgrade(u.id);

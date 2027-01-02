@@ -816,6 +816,11 @@ export class Db {
     await this.db.prepare("UPDATE upgrade_prs SET state = ? WHERE target = ?").bind(state, target.toLowerCase()).run();
   }
 
+  /** Marks a linked PR failing, only while its state is open or failing. */
+  async setUpgradePrFailing(target: string) {
+    await this.db.prepare("UPDATE upgrade_prs SET state = 'failing' WHERE target = ? AND state IN ('open', 'failing')").bind(target.toLowerCase()).run();
+  }
+
   upgradeIssue(key: string) {
     return this.db.prepare("SELECT * FROM upgrade_issues WHERE key = ?").bind(key).first<{ key: string; repo: string; number: number; url: string; created_at: string }>();
   }

@@ -174,7 +174,7 @@ export async function applyEvent(ctx: Ctx, n: Normalised): Promise<void> {
         // Decision 63: a tracked PR's failed run gets Mira's diagnosis once its head's runs finish.
         if (["failure", "timed_out"].includes(e.detail ?? "")) {
           await queueCiFailed(ctx, e.target, e.sha!);
-          await ctx.db.setUpgradePrState(e.target, "failing");
+          await ctx.db.setUpgradePrFailing(e.target);
         }
         await onPrMoved(ctx, e.target);
         break;

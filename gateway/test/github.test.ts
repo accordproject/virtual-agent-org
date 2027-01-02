@@ -1340,4 +1340,17 @@ describe("following a release to Dependabot's PRs (decision 102)", () => {
     await apply(ctx, "pull_request", { ...botPr(), action: "closed", pull_request: { ...botPr().pull_request, merged: true } });
     expect(await prs(ctx)).toEqual([[`${CG}#7`, "merged"]]);
   });
+
+  it("keeps a planning or merged PR's state when a late run fails", async () => {
+    const { ctx } = mk();
+    await known(ctx);
+    await apply(ctx, "release", release("accordproject/concerto", "v5.3.0"));
+    await apply(ctx, "pull_request", botPr());
+    const run = { action: "completed", repository: repo(CG), workflow_run: { event: "pull_request", head_sha: HEAD, conclusion: "failure", pull_requests: [{ number: 7, base: { repo: { id: 1 } } }], repository: { id: 1 } } };
+    for (const state of ["planning", "merged"]) {
+      await ctx.db.setUpgradePrState(`${CG}#7`, state);
+      await apply(ctx, "workflow_run", run, crypto.randomUUID());
+      expect(await prs(ctx)).toEqual([[`${CG}#7`, state]]);
+    }
+  });
 });
