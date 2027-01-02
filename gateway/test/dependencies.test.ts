@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Db } from "../src/db";
 import { NETWORK, fakeGitHub, fakeNpm, makeTestCtx, memoryD1 } from "./helpers";
-import { parseManifest, refreshDue, refreshRepo } from "../src/dependencies";
+import { attention, behind, dependants, loadGraph, parseManifest, refreshDue, refreshRepo, upstreams } from "../src/dependencies";
 import { NpmRegistry } from "../src/npm";
 import { bumpSize, latestStable, parseVersion, satisfies } from "../src/semver";
 
@@ -287,5 +287,73 @@ describe("refreshing the dependency graph (decision 102)", () => {
     expect(await n()).toBe(1);
     await refreshDue(ctx, new Date(Date.now() + 25 * 3_600_000));
     expect(await n()).toBe(2);
+  });
+});
+
+describe("the dependency graph queries (decision 102)", () => {
+  const A = "accordproject/";
+  const man = (name: string, deps: string[][]) => ({ name, version: "1.0.0", private: false, deps: deps.map(([dep, range]) => ({ dep, range, kind: "dependencies" as const })) });
+  async function fixture() {
+    const made = makeTestCtx();
+    const { ctx } = made;
+    ctx.network.repos = ["concerto", "concerto-codegen", "template-engine", "template-archive", "cicero"].map((r) => A + r);
+    const put = (repo: string, m: ReturnType<typeof man>) => ctx.db.replaceManifests(A + repo, "s", [{ path: "package.json", ...m }]);
+    await put("concerto", man("@accordproject/concerto-core", []));
+    await put("concerto-codegen", man("@accordproject/concerto-codegen", [["@accordproject/concerto-core", "^5.0.0"]]));
+    await put("template-engine", man("@accordproject/template-engine", [["@accordproject/concerto-codegen", "^7.1.0"], ["@accordproject/concerto-core", "^5.0.0"], ["@accordproject/cicero-core", "^0.25.0"]]));
+    await put("template-archive", man("@accordproject/cicero-cli", [["@accordproject/template-engine", "^2.0.0"]]));
+    await put("cicero", man("@accordproject/cicero-core", [["@accordproject/template-engine", "^2.0.0"]]));
+    await ctx.db.setNpmLatest("@accordproject/concerto-core", "5.2.1");
+    await ctx.db.setNpmLatest("@accordproject/concerto-codegen", "8.0.0");
+    await ctx.db.setNpmLatest("@accordproject/template-engine", "2.1.0");
+    await ctx.db.setNpmLatest("@accordproject/cicero-cli", "1.0.0");
+    await ctx.db.setNpmLatest("@accordproject/cicero-core", "0.25.1");
+    return made;
+  }
+
+  it("lists dependants breadth first and visits a cycle once", async () => {
+    const { ctx } = await fixture();
+    const g = await loadGraph(ctx);
+    expect(dependants(g, A + "concerto")).toEqual([
+      { repo: A + "concerto-codegen", depth: 1 },
+      { repo: A + "template-engine", depth: 1 },
+      { repo: A + "cicero", depth: 2 },
+      { repo: A + "template-archive", depth: 2 },
+    ]);
+    expect(dependants(g, "@accordproject/concerto-codegen").map((d) => d.repo)).toEqual([A + "template-engine", A + "cicero", A + "template-archive"]);
+    expect(upstreams(g, A + "template-engine").sort()).toEqual([A + "cicero", A + "concerto", A + "concerto-codegen"]);
+  });
+
+  it("shows an unnamed package as an outside node, never behind without a latest", async () => {
+    const { ctx } = await fixture();
+    await ctx.db.replaceManifests(A + "cicero", "s", [{ path: "package.json", name: "@accordproject/cicero-core", version: "1", private: false, deps: [{ dep: "@accordproject/ergo", range: "^1.0.0", kind: "dependencies" }] }]);
+    const g = await loadGraph(ctx);
+    expect(g.packages["@accordproject/ergo"]).toEqual({ repo: null, latest: null });
+    expect(behind(g).some((b) => b.package === "@accordproject/ergo")).toBe(false);
+    expect(upstreams(g, A + "cicero")).toEqual(["@accordproject/ergo"]);
+  });
+
+  it("names the edges whose range excludes the latest release", async () => {
+    const { ctx } = await fixture();
+    expect(behind(await loadGraph(ctx))).toEqual([
+      { repo: A + "template-engine", package: "@accordproject/concerto-codegen", range: "^7.1.0", latest: "8.0.0", size: "major" },
+    ]);
+  });
+
+  it("flags a dependant with no PR after 36 hours, a long-open upgrade and a failed npm check", async () => {
+    const { ctx } = await fixture();
+    const g = await loadGraph(ctx);
+    const id = (await ctx.db.createUpgrade({ repo: A + "concerto", tag: "v5.2.1", packages: [{ name: "@accordproject/concerto-core", version: "5.2.1" }], dependants: [A + "concerto-codegen", A + "template-engine"] }))!;
+    await ctx.db.setUpgradeNpm(id, "published");
+    await ctx.db.linkUpgradePr(id, A + "template-engine#4");
+    const now = new Date();
+    expect(await attention(ctx, g, new Date(now.getTime() + 35 * 3_600_000))).toEqual([]);
+    const lines = await attention(ctx, g, new Date(now.getTime() + 37 * 3_600_000));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("accordproject/concerto-codegen");
+    expect(lines[0]).not.toContain("template-engine has");
+    expect((await attention(ctx, g, new Date(now.getTime() + 15 * 86_400_000))).some((l) => l.includes("open for 15 days"))).toBe(true);
+    await ctx.db.setUpgradeNpm(id, "failed");
+    expect((await attention(ctx, g, now))[0]).toContain("npm check failed");
   });
 });

@@ -4,7 +4,7 @@ import { outOfSubrequests, type Ctx } from "./context";
 import { inScope } from "./actions";
 import type { ManifestRow } from "./db";
 import { parseTarget, type RepoRef } from "./github";
-import { latestStable } from "./semver";
+import { bumpSize, latestStable, satisfies } from "./semver";
 
 export type DepKind = "dependencies" | "devDependencies" | "peerDependencies" | "optionalDependencies";
 const KINDS: DepKind[] = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"];
@@ -108,4 +108,120 @@ export async function refreshDue(ctx: Ctx, now = new Date()): Promise<void> {
     }
     return;
   }
+}
+
+export interface Graph {
+  packages: Record<string, { repo: string | null; latest: string | null }>;
+  edges: { from: string; repo: string; path: string; range: string; kind: DepKind }[];
+  /** Each in-scope repo's newest manifest read, null when it has none. */
+  refreshed: Record<string, string | null>;
+}
+
+/**
+ * The graph of the repos in scope. A package's repo is the one whose non-private manifest
+ * names it; a manifest with no name, or private, publishes nothing. A package no such
+ * manifest names is an outside node (repo null).
+ */
+export async function loadGraph(ctx: Ctx): Promise<Graph> {
+  const scope = new Set(ctx.network.repos.map((r) => r.toLowerCase()));
+  const [{ manifests, deps }, latest] = await Promise.all([ctx.db.allManifests(), ctx.db.npmLatest()]);
+  const packages: Graph["packages"] = {};
+  const refreshed: Graph["refreshed"] = Object.fromEntries([...scope].map((r) => [r, null as string | null]));
+  for (const m of manifests) {
+    if (!scope.has(m.repo)) continue;
+    if (!refreshed[m.repo] || m.refreshed_at > refreshed[m.repo]!) refreshed[m.repo] = m.refreshed_at;
+    if (m.name && !m.private) packages[m.name] = { repo: m.repo, latest: latest[m.name] ?? null };
+  }
+  const edges: Graph["edges"] = [];
+  for (const d of deps) {
+    if (!scope.has(d.repo)) continue;
+    packages[d.dep] ??= { repo: null, latest: latest[d.dep] ?? null };
+    edges.push({ from: d.dep, repo: d.repo, path: d.path, range: d.range, kind: d.kind as DepKind });
+  }
+  return { packages, edges, refreshed };
+}
+
+/** Repos that depend on a repo's packages, or on one package, transitively and breadth first. */
+export function dependants(g: Graph, repoOrPackage: string): { repo: string; depth: number }[] {
+  const key = repoOrPackage.toLowerCase();
+  const publishedBy = (repo: string) => Object.entries(g.packages).filter(([, p]) => p.repo === repo).map(([n]) => n);
+  const pkg = Object.keys(g.packages).find((n) => n.toLowerCase() === key);
+  const visited = new Set<string>();
+  let frontier: string[];
+  if (pkg) {
+    frontier = [pkg];
+    if (g.packages[pkg].repo) visited.add(g.packages[pkg].repo!);
+  } else {
+    visited.add(key);
+    frontier = publishedBy(key);
+  }
+  const out: { repo: string; depth: number }[] = [];
+  for (let depth = 1; frontier.length; depth++) {
+    const names = new Set(frontier);
+    const next: string[] = [];
+    for (const e of g.edges) {
+      if (!names.has(e.from) || visited.has(e.repo)) continue;
+      visited.add(e.repo);
+      out.push({ repo: e.repo, depth });
+      next.push(...publishedBy(e.repo));
+    }
+    frontier = next;
+  }
+  return out;
+}
+
+/** The repos in scope and the outside packages a repo depends on directly. */
+export function upstreams(g: Graph, repo: string): string[] {
+  const key = repo.toLowerCase();
+  const out = new Set<string>();
+  for (const e of g.edges) {
+    if (e.repo !== key) continue;
+    const owner = g.packages[e.from]?.repo ?? null;
+    if (owner === key) continue;
+    out.add(owner ?? e.from);
+  }
+  return [...out];
+}
+
+/** The first plain version a range names, padded to three parts: "^7.1" is 7.1.0. */
+function rangeFloor(range: string): string | null {
+  const m = /(\d+)(?:\.(\d+))?(?:\.(\d+))?/.exec(range);
+  return m ? `${m[1]}.${m[2] ?? 0}.${m[3] ?? 0}` : null;
+}
+
+/** Edges whose range doesn't admit the package's latest stable release on npm. */
+export function behind(g: Graph): { repo: string; package: string; range: string; latest: string; size: "major" | "minor" | "patch" }[] {
+  const out: ReturnType<typeof behind> = [];
+  for (const e of g.edges) {
+    const latest = g.packages[e.from]?.latest;
+    const floor = rangeFloor(e.range);
+    if (!latest || !floor || satisfies(latest, e.range)) continue;
+    const size = bumpSize(floor, latest);
+    out.push({ repo: e.repo, package: e.from, range: e.range, latest, size: size === "none" ? "major" : size });
+  }
+  return out;
+}
+
+export const NO_PR_HOURS = 36;
+export const STALE_UPGRADE_DAYS = 14;
+
+/** Plain lines for what needs a look: dependants with no PR, upgrades open too long, failed npm checks. */
+export async function attention(ctx: Ctx, _g: Graph, now = new Date()): Promise<string[]> {
+  const lines: string[] = [];
+  const at = (s: string) => Date.parse(`${s.replace(" ", "T")}Z`);
+  for (const u of await ctx.db.openUpgrades()) {
+    const label = `${u.repo} ${u.tag}`;
+    const age = now.getTime() - at(u.created_at);
+    if (u.npm_state === "failed") lines.push(`The npm check failed for the upgrade from ${label}.`);
+    // The npm check finishes within an hour of creation, so created_at stands in for the publication time.
+    if (u.npm_state === "published" && age > NO_PR_HOURS * 3_600_000) {
+      for (const d of u.dependants) {
+        if (!u.prs.some((p) => p.target.toLowerCase().startsWith(`${d.toLowerCase()}#`))) {
+          lines.push(`${d} has no Dependabot PR for the upgrade from ${label}, ${Math.floor(age / 3_600_000)} hours after it was published.`);
+        }
+      }
+    }
+    if (age > STALE_UPGRADE_DAYS * 86_400_000) lines.push(`The upgrade from ${label} has been open for ${Math.floor(age / 86_400_000)} days.`);
+  }
+  return lines;
 }

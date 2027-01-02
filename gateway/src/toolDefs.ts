@@ -272,6 +272,19 @@ export const TOOLS = {
     },
   },
 
+  dependency_graph: {
+    owner: null,
+    description:
+      "The dependency graph between the Accord Project repos in scope, kept by the gateway from each repo's package.json files (decision 102): who depends on a repo or package, a repo's upstreams, which repos are behind the latest stable release on npm and by how much, open upgrades with their Dependabot PRs and states, and what needs attention. Says how fresh the graph is. Read-only.",
+    input_schema: {
+      type: "object",
+      properties: {
+        repo: str("A repo in scope, owner/name: its dependants and upstreams. Give this or package, not both"),
+        package: str("An @accordproject package name: its dependants. Give this or repo, not both"),
+      },
+    },
+  },
+
   community_stats: {
     owner: "vera",
     description:

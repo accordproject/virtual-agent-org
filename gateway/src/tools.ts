@@ -7,6 +7,7 @@ import { PR_HISTORY, addMonths, communityStats, iso, startOfDay } from "./commun
 import { changeBudget, missingEvidence, proposalGuard, repeatEvidence, submitChange } from "./changes";
 import { cap, type Ctx } from "./context";
 import type { Change, Decision, Review, StartedBy } from "./db";
+import { attention, behind, dependants, loadGraph, upstreams } from "./dependencies";
 import { DECK_RE, startDeck } from "./deck";
 import { ciSensitivePaths, executeDecision, inScope, runAuto } from "./executors";
 import { parseTarget, type RepoRef } from "./github";
@@ -328,6 +329,24 @@ const HANDLERS: Record<ToolName, Handler> = {
       throw new ToolError(`Ask for ${MAX_AUDIT_DAYS} days or fewer at a time`);
     }
     return JSON.stringify(await loadStats(ctx, since, until));
+  },
+
+  dependency_graph: async (ctx, { input }) => {
+    const repo = input.repo === undefined ? undefined : s(input.repo, "repo").toLowerCase();
+    const pkg = input.package === undefined ? undefined : s(input.package, "package");
+    if (repo && pkg) throw new ToolError("Give repo or package, not both");
+    const g = await loadGraph(ctx);
+    if (repo && !(repo in g.refreshed)) throw new ToolError(`${repo} isn't in the graph`);
+    if (pkg && !Object.keys(g.packages).some((n) => n.toLowerCase() === pkg.toLowerCase())) throw new ToolError(`${pkg} isn't in the graph`);
+    const refreshed = Object.values(g.refreshed).filter((v): v is string => v !== null).sort();
+    return JSON.stringify({
+      refreshed_oldest: refreshed[0] ?? null,
+      ...(repo ? { dependants: dependants(g, repo), upstreams: upstreams(g, repo) } : {}),
+      ...(pkg ? { dependants: dependants(g, pkg) } : {}),
+      behind: behind(g),
+      attention: await attention(ctx, g),
+      upgrades: (await ctx.db.openUpgrades()).map(({ done_at, ...u }) => u),
+    });
   },
 
   community_stats: async (ctx, { input }) => {
