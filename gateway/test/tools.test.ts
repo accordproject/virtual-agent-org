@@ -626,5 +626,9 @@ describe("dependency_graph", () => {
     expect(byPkg.dependants).toEqual([{ repo: "accordproject/codegen", depth: 1 }]);
     await expect(handleTool(ctx, "ada", "s", "dependency_graph", { repo: "accordproject/nope" })).rejects.toThrow("isn't in the graph");
     await expect(handleTool(ctx, "ada", "s", "dependency_graph", { repo: "accordproject/concerto", package: "x" })).rejects.toThrow("not both");
+    await expect(handleTool(ctx, "ada", "s", "dependency_graph", { package: "@accordproject/nope" })).rejects.toThrow("isn't in the graph");
+    await expect(handleTool(ctx, "ada", "s", "dependency_graph", { repo: "constructor" })).rejects.toThrow("isn't in the graph");
+    await expect(handleTool(ctx, "ada", "s", "dependency_graph", { repo: "" })).rejects.toThrow("repo is required");
+    await expect(handleTool(ctx, "ada", "s", "dependency_graph", { package: "" })).rejects.toThrow("package is required");
   });
 });

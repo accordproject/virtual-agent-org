@@ -334,15 +334,15 @@ const HANDLERS: Record<ToolName, Handler> = {
   dependency_graph: async (ctx, { input }) => {
     const repo = input.repo === undefined ? undefined : s(input.repo, "repo").toLowerCase();
     const pkg = input.package === undefined ? undefined : s(input.package, "package");
-    if (repo && pkg) throw new ToolError("Give repo or package, not both");
+    if (repo !== undefined && pkg !== undefined) throw new ToolError("Give repo or package, not both");
     const g = await loadGraph(ctx);
-    if (repo && !(repo in g.refreshed)) throw new ToolError(`${repo} isn't in the graph`);
-    if (pkg && !Object.keys(g.packages).some((n) => n.toLowerCase() === pkg.toLowerCase())) throw new ToolError(`${pkg} isn't in the graph`);
+    if (repo !== undefined && !Object.hasOwn(g.refreshed, repo)) throw new ToolError(`${repo} isn't in the graph`);
+    if (pkg !== undefined && !Object.keys(g.packages).some((n) => n.toLowerCase() === pkg.toLowerCase())) throw new ToolError(`${pkg} isn't in the graph`);
     const refreshed = Object.values(g.refreshed).filter((v): v is string => v !== null).sort();
     return JSON.stringify({
       refreshed_oldest: refreshed[0] ?? null,
-      ...(repo ? { dependants: dependants(g, repo), upstreams: upstreams(g, repo) } : {}),
-      ...(pkg ? { dependants: dependants(g, pkg) } : {}),
+      ...(repo !== undefined ? { dependants: dependants(g, repo), upstreams: upstreams(g, repo) } : {}),
+      ...(pkg !== undefined ? { dependants: dependants(g, pkg) } : {}),
       behind: behind(g),
       attention: await attention(ctx, g),
       upgrades: (await ctx.db.openUpgrades()).map(({ done_at, ...u }) => u),
