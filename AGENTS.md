@@ -139,7 +139,7 @@ only for a fork without the workflow, or when a run fails.
 ## Conventions
 
 - **Tests.** Every behaviour change gets a test in the matching `gateway/test/<area>.test.ts`
-  (actions, changes, channels, community, decisions, edge, github, load, review, sessions, tools, vimeo), using
+  (actions, changes, channels, community, decisions, dependencies, edge, github, load, review, sessions, tools, vimeo), using
   `makeTestCtx()` from `helpers.ts`. Fakes record calls; never hit real APIs in
   tests.
 - **Fetch binding.** Workers reject `fetch` called with the wrong `this`, so every
